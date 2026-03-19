@@ -1,0 +1,47 @@
+import { Router } from "express";
+import { db } from "@workspace/db";
+import { messagesTable } from "@workspace/db/schema";
+import { and, or, eq, asc } from "drizzle-orm";
+
+const router = Router();
+
+function maskSensitiveData(text: string): string {
+  const phoneRegex = /(?:\+92|0|92)[0-9]{10,11}|\b\d{10,11}\b/g;
+  const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,4}/g;
+  return text
+    .replace(phoneRegex, "[Number Hidden by SEA]")
+    .replace(emailRegex, "[Email Hidden by SEA]");
+}
+
+router.get("/", async (req, res) => {
+  const { sender, receiver } = req.query as { sender: string; receiver: string };
+  if (!sender || !receiver) {
+    return res.status(400).json({ error: "sender and receiver required" });
+  }
+  const messages = await db
+    .select()
+    .from(messagesTable)
+    .where(
+      or(
+        and(eq(messagesTable.sender, sender), eq(messagesTable.receiver, receiver)),
+        and(eq(messagesTable.sender, receiver), eq(messagesTable.receiver, sender))
+      )
+    )
+    .orderBy(asc(messagesTable.timestamp));
+  return res.json(messages);
+});
+
+router.post("/", async (req, res) => {
+  const { sender, receiver, message, type } = req.body;
+  if (!sender || !receiver || !message || !type) {
+    return res.status(400).json({ error: "All fields required" });
+  }
+  const finalMessage = type === "text" ? maskSensitiveData(message) : message;
+  const inserted = await db
+    .insert(messagesTable)
+    .values({ sender, receiver, message: finalMessage, type })
+    .returning();
+  return res.status(201).json(inserted[0]);
+});
+
+export default router;

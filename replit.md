@@ -16,6 +16,18 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - **API codegen**: Orval (from OpenAPI spec)
 - **Build**: esbuild (CJS bundle)
 
+## Artifacts
+
+### SEA Chat Support (`artifacts/sea-chat`)
+Full-stack real-time chat web app based on Flutter/Firebase design.
+- Splash screen with SEA branding (navy #1A237E gradient)
+- Login / Register with username + password
+- Contact list with search
+- Chat screen: text, image, PDF, voice note messages
+- Privacy masking: phone numbers and emails auto-hidden in text messages
+- Polling-based real-time updates (2s interval)
+- Voice recording via MediaRecorder API
+
 ## Structure
 
 ```text

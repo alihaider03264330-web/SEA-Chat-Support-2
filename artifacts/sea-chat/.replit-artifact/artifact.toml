@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "SEA Chat Support"
+version = "1.0.0"
+id = "artifacts/sea-chat"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 25720
+
+[services.development]
+run = "pnpm --filter @workspace/sea-chat run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/sea-chat", "run", "build" ]
+publicDir = "artifacts/sea-chat/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "25720"
+BASE_PATH = "/"
