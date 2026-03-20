@@ -27,6 +27,8 @@ function RootLayoutNav() {
       <Stack.Screen name="register" />
       <Stack.Screen name="contacts" />
       <Stack.Screen name="chat/[userId]" />
+      <Stack.Screen name="admin/index" />
+      <Stack.Screen name="admin/dashboard" />
     </Stack>
   );
 }

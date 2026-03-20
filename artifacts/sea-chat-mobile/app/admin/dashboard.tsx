@@ -1,0 +1,427 @@
+import { Feather } from "@expo/vector-icons";
+import { router } from "expo-router";
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+const API_BASE = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api/admin`;
+
+type TabKey = "users" | "contacts" | "conversations" | "messages";
+
+interface User { id: number; username: string; displayName: string; role: string; createdAt: string; }
+interface Message { id: number; sender: string; receiver: string; message: string; type: string; timestamp: string; }
+interface Contact { id: number; username: string; contactUsername: string; }
+interface Convo { user1: string; user2: string; lastMessage: string; lastTime: string; count: number; }
+
+const ROLE_COLORS: Record<string, string> = { admin: "#7c3aed", tutor: "#0891b2", student: "#059669" };
+
+async function adminFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = await AsyncStorage.getItem("sea_admin_token");
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Basic ${token}` } : {}),
+      ...options.headers,
+    },
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Request failed");
+  return data as T;
+}
+
+export default function AdminDashboard() {
+  const insets = useSafeAreaInsets();
+  const [tab, setTab] = useState<TabKey>("users");
+  const [adminUser, setAdminUser] = useState("");
+  const [users, setUsers] = useState<User[]>([]);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [convos, setConvos] = useState<Convo[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [selectedConvo, setSelectedConvo] = useState<Convo | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [showAddUser, setShowAddUser] = useState(false);
+  const [showAssign, setShowAssign] = useState(false);
+  const [newUser, setNewUser] = useState({ username: "", displayName: "", password: "", role: "student" });
+  const [assignForm, setAssignForm] = useState({ username: "", contactUsername: "" });
+
+  useEffect(() => {
+    AsyncStorage.getItem("sea_admin_user").then(u => { if (u) setAdminUser(u); });
+  }, []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      if (tab === "users") setUsers(await adminFetch<User[]>("/users"));
+      else if (tab === "contacts") {
+        setUsers(await adminFetch<User[]>("/users"));
+        setContacts(await adminFetch<Contact[]>("/contacts"));
+      } else if (tab === "conversations") setConvos(await adminFetch<Convo[]>("/conversations"));
+      else if (tab === "messages" && selectedConvo) {
+        const msgs = await adminFetch<Message[]>(`/messages?user1=${selectedConvo.user1}&user2=${selectedConvo.user2}`);
+        setMessages(msgs);
+      }
+    } catch (e: unknown) {
+      Alert.alert("Error", e instanceof Error ? e.message : "Something went wrong");
+    } finally { setLoading(false); }
+  }, [tab, selectedConvo]);
+
+  useEffect(() => { load(); }, [load]);
+
+  async function handleLogout() {
+    await AsyncStorage.removeItem("sea_admin_token");
+    await AsyncStorage.removeItem("sea_admin_user");
+    router.replace("/");
+  }
+
+  async function handleCreateUser() {
+    if (!newUser.username || !newUser.displayName || !newUser.password) {
+      Alert.alert("Error", "All fields required"); return;
+    }
+    try {
+      await adminFetch("/users", { method: "POST", body: JSON.stringify(newUser) });
+      setShowAddUser(false);
+      setNewUser({ username: "", displayName: "", password: "", role: "student" });
+      load();
+    } catch (e: unknown) { Alert.alert("Error", e instanceof Error ? e.message : "Failed"); }
+  }
+
+  async function handleDeleteUser(id: number, name: string) {
+    Alert.alert("Delete User", `Delete ${name}?`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: async () => {
+        try { await adminFetch(`/users/${id}`, { method: "DELETE" }); load(); }
+        catch (e: unknown) { Alert.alert("Error", e instanceof Error ? e.message : "Failed"); }
+      }},
+    ]);
+  }
+
+  async function handleDeleteMessage(id: number) {
+    Alert.alert("Delete Message", "Remove this message?", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: async () => {
+        try { await adminFetch(`/messages/${id}`, { method: "DELETE" }); load(); }
+        catch (e: unknown) { Alert.alert("Error", e instanceof Error ? e.message : "Failed"); }
+      }},
+    ]);
+  }
+
+  async function handleAssignContact() {
+    if (!assignForm.username || !assignForm.contactUsername) {
+      Alert.alert("Error", "Select both users"); return;
+    }
+    try {
+      await adminFetch("/contacts", { method: "POST", body: JSON.stringify(assignForm) });
+      setShowAssign(false);
+      setAssignForm({ username: "", contactUsername: "" });
+      load();
+    } catch (e: unknown) { Alert.alert("Error", e instanceof Error ? e.message : "Failed"); }
+  }
+
+  async function handleRemoveContact(id: number) {
+    Alert.alert("Remove", "Remove this contact assignment?", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Remove", style: "destructive", onPress: async () => {
+        try { await adminFetch(`/contacts/${id}`, { method: "DELETE" }); load(); }
+        catch (e: unknown) { Alert.alert("Error", e instanceof Error ? e.message : "Failed"); }
+      }},
+    ]);
+  }
+
+  const students = users.filter(u => u.role === "student");
+  const tutors = users.filter(u => u.role === "tutor");
+
+  const tabs: { key: TabKey; icon: string; label: string }[] = [
+    { key: "users", icon: "users", label: "Users" },
+    { key: "contacts", icon: "link", label: "Contacts" },
+    { key: "conversations", icon: "message-square", label: "Chats" },
+    { key: "messages", icon: "mail", label: "Messages" },
+  ];
+
+  return (
+    <View style={[styles.container, { paddingTop: insets.top }]}>
+      {/* Header */}
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.headerTitle}>SEA Admin</Text>
+          <Text style={styles.headerSub}>@{adminUser}</Text>
+        </View>
+        <Pressable onPress={handleLogout} style={styles.logoutBtn}>
+          <Feather name="log-out" size={18} color="#94a3b8" />
+        </Pressable>
+      </View>
+
+      {/* Stats */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.statsRow} contentContainerStyle={{ gap: 10, paddingHorizontal: 16 }}>
+        {[
+          { label: "Users", value: users.length, color: "#3b82f6" },
+          { label: "Students", value: students.length, color: "#059669" },
+          { label: "Tutors", value: tutors.length, color: "#0891b2" },
+          { label: "Chats", value: convos.length, color: "#7c3aed" },
+        ].map(s => (
+          <View key={s.label} style={[styles.statCard, { borderLeftColor: s.color }]}>
+            <Text style={[styles.statNum, { color: s.color }]}>{s.value}</Text>
+            <Text style={styles.statLabel}>{s.label}</Text>
+          </View>
+        ))}
+      </ScrollView>
+
+      {/* Tabs */}
+      <View style={styles.tabBar}>
+        {tabs.map(t => (
+          <Pressable key={t.key} onPress={() => setTab(t.key)} style={[styles.tabItem, tab === t.key && styles.tabItemActive]}>
+            <Feather name={t.icon as never} size={16} color={tab === t.key ? "#60a5fa" : "#64748b"} />
+            <Text style={[styles.tabLabel, tab === t.key && styles.tabLabelActive]}>{t.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+
+      {loading ? (
+        <View style={styles.center}><ActivityIndicator color="#60a5fa" size="large" /></View>
+      ) : (
+        <ScrollView style={styles.content} contentContainerStyle={{ paddingBottom: 32 }}>
+
+          {/* USERS TAB */}
+          {tab === "users" && (
+            <View>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>All Users ({users.length})</Text>
+                <Pressable style={styles.addBtn} onPress={() => setShowAddUser(true)}>
+                  <Feather name="plus" size={14} color="#fff" />
+                  <Text style={styles.addBtnText}>Add</Text>
+                </Pressable>
+              </View>
+              {users.map(u => (
+                <View key={u.id} style={styles.card}>
+                  <View style={[styles.roleIndicator, { backgroundColor: ROLE_COLORS[u.role] || "#475569" }]} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cardTitle}>{u.displayName}</Text>
+                    <Text style={styles.cardSub}>@{u.username}</Text>
+                    <View style={[styles.roleBadge, { backgroundColor: ROLE_COLORS[u.role] || "#475569" }]}>
+                      <Text style={styles.roleBadgeText}>{u.role.toUpperCase()}</Text>
+                    </View>
+                  </View>
+                  <Pressable onPress={() => handleDeleteUser(u.id, u.displayName)} style={styles.deleteBtn}>
+                    <Feather name="trash-2" size={16} color="#f87171" />
+                  </Pressable>
+                </View>
+              ))}
+              {users.length === 0 && <Text style={styles.emptyText}>No users yet.</Text>}
+            </View>
+          )}
+
+          {/* CONTACTS TAB */}
+          {tab === "contacts" && (
+            <View>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>Contact Assignments</Text>
+                <Pressable style={styles.addBtn} onPress={() => setShowAssign(true)}>
+                  <Feather name="plus" size={14} color="#fff" />
+                  <Text style={styles.addBtnText}>Assign</Text>
+                </Pressable>
+              </View>
+              <Text style={styles.hint}>Students and tutors only see their assigned contacts.</Text>
+              {contacts.map(c => (
+                <View key={c.id} style={styles.card}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cardTitle}><Text style={{ color: "#60a5fa" }}>@{c.username}</Text> ↔ <Text style={{ color: "#34d399" }}>@{c.contactUsername}</Text></Text>
+                  </View>
+                  <Pressable onPress={() => handleRemoveContact(c.id)} style={styles.deleteBtn}>
+                    <Feather name="x" size={16} color="#f87171" />
+                  </Pressable>
+                </View>
+              ))}
+              {contacts.length === 0 && <Text style={styles.emptyText}>No contacts assigned yet.</Text>}
+            </View>
+          )}
+
+          {/* CONVERSATIONS TAB */}
+          {tab === "conversations" && (
+            <View>
+              <Text style={[styles.sectionTitle, { marginBottom: 12 }]}>All Conversations ({convos.length})</Text>
+              {convos.map((c, i) => (
+                <Pressable key={i} style={styles.card} onPress={() => { setSelectedConvo(c); setTab("messages"); }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cardTitle}>
+                      <Text style={{ color: "#60a5fa" }}>@{c.user1}</Text>
+                      <Text style={{ color: "#94a3b8" }}> ↔ </Text>
+                      <Text style={{ color: "#34d399" }}>@{c.user2}</Text>
+                    </Text>
+                    <Text style={styles.cardSub} numberOfLines={1}>{c.lastMessage}</Text>
+                    <Text style={[styles.cardSub, { fontSize: 11, marginTop: 2 }]}>{c.count} messages</Text>
+                  </View>
+                  <Feather name="chevron-right" size={18} color="#334155" />
+                </Pressable>
+              ))}
+              {convos.length === 0 && <Text style={styles.emptyText}>No conversations yet.</Text>}
+            </View>
+          )}
+
+          {/* MESSAGES TAB */}
+          {tab === "messages" && (
+            <View>
+              <Pressable onPress={() => { setTab("conversations"); setSelectedConvo(null); }} style={styles.backRow}>
+                <Feather name="arrow-left" size={16} color="#60a5fa" />
+                <Text style={styles.backRowText}>Back to conversations</Text>
+              </Pressable>
+              {selectedConvo && (
+                <Text style={[styles.sectionTitle, { marginBottom: 12 }]}>
+                  @{selectedConvo.user1} ↔ @{selectedConvo.user2}
+                </Text>
+              )}
+              {!selectedConvo && <Text style={styles.emptyText}>Select a conversation first.</Text>}
+              {messages.map(msg => (
+                <View key={msg.id} style={styles.msgCard}>
+                  <View style={{ flex: 1 }}>
+                    <View style={{ flexDirection: "row", gap: 6, alignItems: "center", marginBottom: 4 }}>
+                      <Text style={{ color: "#60a5fa", fontFamily: "Inter_600SemiBold", fontSize: 13 }}>@{msg.sender}</Text>
+                      <Text style={{ color: "#475569", fontSize: 11 }}>→ @{msg.receiver}</Text>
+                    </View>
+                    <Text style={styles.msgText} numberOfLines={3}>{msg.message}</Text>
+                    <Text style={styles.msgTime}>{new Date(msg.timestamp).toLocaleString()}</Text>
+                  </View>
+                  <Pressable onPress={() => handleDeleteMessage(msg.id)} style={styles.deleteBtn}>
+                    <Feather name="trash-2" size={16} color="#f87171" />
+                  </Pressable>
+                </View>
+              ))}
+              {selectedConvo && messages.length === 0 && <Text style={styles.emptyText}>No messages.</Text>}
+            </View>
+          )}
+        </ScrollView>
+      )}
+
+      {/* Add User Modal */}
+      <Modal visible={showAddUser} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modal}>
+            <Text style={styles.modalTitle}>Add New User</Text>
+            <TextInput style={styles.modalInput} placeholder="Display Name" placeholderTextColor="#64748b" value={newUser.displayName} onChangeText={v => setNewUser(p => ({ ...p, displayName: v }))} />
+            <TextInput style={styles.modalInput} placeholder="Username" placeholderTextColor="#64748b" value={newUser.username} onChangeText={v => setNewUser(p => ({ ...p, username: v }))} autoCapitalize="none" />
+            <TextInput style={styles.modalInput} placeholder="Password" placeholderTextColor="#64748b" value={newUser.password} onChangeText={v => setNewUser(p => ({ ...p, password: v }))} secureTextEntry />
+            <Text style={styles.modalLabel}>Role</Text>
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 16 }}>
+              {["student", "tutor", "admin"].map(role => (
+                <Pressable key={role} onPress={() => setNewUser(p => ({ ...p, role }))}
+                  style={[styles.roleChip, newUser.role === role && styles.roleChipActive]}>
+                  <Text style={[styles.roleChipText, newUser.role === role && styles.roleChipTextActive]}>{role}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <Pressable style={[styles.modalBtn, styles.modalBtnCancel]} onPress={() => setShowAddUser(false)}>
+                <Text style={styles.modalBtnCancelText}>Cancel</Text>
+              </Pressable>
+              <Pressable style={[styles.modalBtn, styles.modalBtnPrimary]} onPress={handleCreateUser}>
+                <Text style={styles.modalBtnPrimaryText}>Create</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Assign Contact Modal */}
+      <Modal visible={showAssign} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modal}>
+            <Text style={styles.modalTitle}>Assign Contact</Text>
+            <Text style={styles.hint}>Pick a student and a tutor to connect them.</Text>
+            <Text style={styles.modalLabel}>Student</Text>
+            <ScrollView style={{ maxHeight: 120, marginBottom: 12 }}>
+              {students.map(s => (
+                <Pressable key={s.id} onPress={() => setAssignForm(p => ({ ...p, username: s.username }))}
+                  style={[styles.selectItem, assignForm.username === s.username && styles.selectItemActive]}>
+                  <Text style={{ color: assignForm.username === s.username ? "#60a5fa" : "#94a3b8" }}>{s.displayName} (@{s.username})</Text>
+                </Pressable>
+              ))}
+              {students.length === 0 && <Text style={{ color: "#475569", fontSize: 13 }}>No students yet.</Text>}
+            </ScrollView>
+            <Text style={styles.modalLabel}>Tutor</Text>
+            <ScrollView style={{ maxHeight: 120, marginBottom: 16 }}>
+              {tutors.map(t => (
+                <Pressable key={t.id} onPress={() => setAssignForm(p => ({ ...p, contactUsername: t.username }))}
+                  style={[styles.selectItem, assignForm.contactUsername === t.username && styles.selectItemActive]}>
+                  <Text style={{ color: assignForm.contactUsername === t.username ? "#60a5fa" : "#94a3b8" }}>{t.displayName} (@{t.username})</Text>
+                </Pressable>
+              ))}
+              {tutors.length === 0 && <Text style={{ color: "#475569", fontSize: 13 }}>No tutors yet.</Text>}
+            </ScrollView>
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <Pressable style={[styles.modalBtn, styles.modalBtnCancel]} onPress={() => setShowAssign(false)}>
+                <Text style={styles.modalBtnCancelText}>Cancel</Text>
+              </Pressable>
+              <Pressable style={[styles.modalBtn, styles.modalBtnPrimary]} onPress={handleAssignContact}>
+                <Text style={styles.modalBtnPrimaryText}>Assign</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: "#0f172a" },
+  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#1e293b" },
+  headerTitle: { fontFamily: "Inter_700Bold", fontSize: 20, color: "#f1f5f9" },
+  headerSub: { fontFamily: "Inter_400Regular", fontSize: 12, color: "#64748b", marginTop: 1 },
+  logoutBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: "#1e293b", alignItems: "center", justifyContent: "center" },
+  statsRow: { maxHeight: 80, paddingVertical: 12 },
+  statCard: { backgroundColor: "#1e293b", borderRadius: 10, padding: 12, minWidth: 80, borderLeftWidth: 3 },
+  statNum: { fontFamily: "Inter_700Bold", fontSize: 22 },
+  statLabel: { fontFamily: "Inter_400Regular", fontSize: 11, color: "#94a3b8", marginTop: 2 },
+  tabBar: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: "#1e293b" },
+  tabItem: { flex: 1, alignItems: "center", paddingVertical: 10, gap: 3 },
+  tabItemActive: { borderBottomWidth: 2, borderBottomColor: "#3b82f6" },
+  tabLabel: { fontFamily: "Inter_400Regular", fontSize: 11, color: "#64748b" },
+  tabLabelActive: { color: "#60a5fa", fontFamily: "Inter_600SemiBold" },
+  content: { flex: 1, padding: 16 },
+  center: { flex: 1, alignItems: "center", justifyContent: "center" },
+  sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 },
+  sectionTitle: { fontFamily: "Inter_700Bold", fontSize: 16, color: "#f1f5f9" },
+  addBtn: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#3b82f6", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
+  addBtnText: { fontFamily: "Inter_600SemiBold", fontSize: 13, color: "#fff" },
+  hint: { fontFamily: "Inter_400Regular", fontSize: 13, color: "#64748b", marginBottom: 14 },
+  card: { flexDirection: "row", alignItems: "center", backgroundColor: "#1e293b", borderRadius: 12, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: "#334155" },
+  roleIndicator: { width: 4, height: "100%", borderRadius: 2, marginRight: 12 },
+  cardTitle: { fontFamily: "Inter_600SemiBold", fontSize: 14, color: "#f1f5f9" },
+  cardSub: { fontFamily: "Inter_400Regular", fontSize: 12, color: "#94a3b8", marginTop: 2 },
+  roleBadge: { alignSelf: "flex-start", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, marginTop: 6 },
+  roleBadgeText: { fontFamily: "Inter_600SemiBold", fontSize: 10, color: "#fff", letterSpacing: 0.5 },
+  deleteBtn: { padding: 8, borderRadius: 8, backgroundColor: "rgba(239,68,68,0.1)" },
+  emptyText: { fontFamily: "Inter_400Regular", fontSize: 14, color: "#475569", textAlign: "center", paddingVertical: 32 },
+  backRow: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 16 },
+  backRowText: { fontFamily: "Inter_600SemiBold", fontSize: 14, color: "#60a5fa" },
+  msgCard: { flexDirection: "row", backgroundColor: "#1e293b", borderRadius: 12, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: "#334155" },
+  msgText: { fontFamily: "Inter_400Regular", fontSize: 14, color: "#e2e8f0" },
+  msgTime: { fontFamily: "Inter_400Regular", fontSize: 11, color: "#475569", marginTop: 4 },
+  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "flex-end" },
+  modal: { backgroundColor: "#1e293b", borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, borderWidth: 1, borderColor: "#334155" },
+  modalTitle: { fontFamily: "Inter_700Bold", fontSize: 18, color: "#f1f5f9", marginBottom: 16 },
+  modalLabel: { fontFamily: "Inter_500Medium", fontSize: 13, color: "#94a3b8", marginBottom: 6 },
+  modalInput: { backgroundColor: "#0f172a", borderWidth: 1, borderColor: "#334155", borderRadius: 10, padding: 12, color: "#f1f5f9", fontFamily: "Inter_400Regular", fontSize: 15, marginBottom: 12 },
+  roleChip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: "#334155" },
+  roleChipActive: { borderColor: "#3b82f6", backgroundColor: "rgba(59,130,246,0.15)" },
+  roleChipText: { fontFamily: "Inter_500Medium", fontSize: 13, color: "#64748b", textTransform: "capitalize" },
+  roleChipTextActive: { color: "#60a5fa" },
+  modalBtn: { flex: 1, height: 48, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  modalBtnCancel: { backgroundColor: "#0f172a", borderWidth: 1, borderColor: "#334155" },
+  modalBtnCancelText: { fontFamily: "Inter_600SemiBold", fontSize: 15, color: "#94a3b8" },
+  modalBtnPrimary: { backgroundColor: "#3b82f6" },
+  modalBtnPrimaryText: { fontFamily: "Inter_600SemiBold", fontSize: 15, color: "#fff" },
+  selectItem: { padding: 10, borderRadius: 8, marginBottom: 4 },
+  selectItemActive: { backgroundColor: "rgba(59,130,246,0.15)" },
+});

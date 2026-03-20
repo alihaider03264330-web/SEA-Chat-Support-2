@@ -2,7 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -69,12 +69,16 @@ export default function ContactsScreen() {
 
   const fetchContacts = useCallback(async () => {
     try {
-      const res = await fetch(`${apiBase}/users`, {
+      const url = user?.username
+        ? `${apiBase}/users?forUser=${encodeURIComponent(user.username)}`
+        : `${apiBase}/users`;
+      const res = await fetch(url, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) throw new Error("Failed to load contacts");
       const data = await res.json();
-      const others = (data.users as Contact[]).filter((u) => u.id !== user?.id);
+      const list = Array.isArray(data) ? data : (data.users ?? []);
+      const others = (list as Contact[]).filter((u) => u.id !== user?.id);
       setContacts(others);
       setError("");
     } catch (e: unknown) {
@@ -83,7 +87,7 @@ export default function ContactsScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [apiBase, token, user?.id]);
+  }, [apiBase, token, user?.id, user?.username]);
 
   useEffect(() => {
     if (!token) {
@@ -109,6 +113,20 @@ export default function ContactsScreen() {
     router.push({ pathname: "/chat/[userId]", params: { userId: contact.id, userName: contact.fullName } });
   };
 
+  const tapCountRef = useRef(0);
+  const tapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleTitleTap = () => {
+    tapCountRef.current += 1;
+    if (tapTimerRef.current) clearTimeout(tapTimerRef.current);
+    if (tapCountRef.current >= 5) {
+      tapCountRef.current = 0;
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      router.push("/admin/index");
+    } else {
+      tapTimerRef.current = setTimeout(() => { tapCountRef.current = 0; }, 2000);
+    }
+  };
+
   return (
     <View style={styles.container}>
       <LinearGradient
@@ -116,12 +134,12 @@ export default function ContactsScreen() {
         style={[styles.header, { paddingTop: insets.top + 16 }]}
       >
         <View style={styles.headerRow}>
-          <View>
+          <Pressable onPress={handleTitleTap}>
             <Text style={styles.headerTitle}>SEA Chat</Text>
             <Text style={styles.headerSubtitle}>
               {user?.fullName ?? user?.username ?? ""}
             </Text>
-          </View>
+          </Pressable>
           <Pressable onPress={handleLogout} style={styles.logoutBtn}>
             <Feather name="log-out" size={20} color="rgba(255,255,255,0.8)" />
           </Pressable>
