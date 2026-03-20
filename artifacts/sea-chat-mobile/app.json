@@ -4,25 +4,26 @@
     "slug": "sea-chat-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/images/logo.jpg",
     "scheme": "sea-chat-mobile",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/images/splash-icon.png",
+      "image": "./assets/images/logo.jpg",
       "resizeMode": "contain",
-      "backgroundColor": "#1A237E"
+      "backgroundColor": "#FFFFFF"
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.sea.chat.mobile"
+      "bundleIdentifier": "com.sea.chatsupport"
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/images/icon.png",
-        "backgroundColor": "#1A237E"
+        "foregroundImage": "./assets/images/logo.jpg",
+        "backgroundColor": "#FFFFFF"
       },
-      "package": "com.sea.chat.mobile",
+      "package": "com.sea.chatsupport",
+      "googleServicesFile": "./google-services.json",
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.READ_EXTERNAL_STORAGE",
@@ -32,7 +33,7 @@
       ]
     },
     "web": {
-      "favicon": "./assets/images/icon.png"
+      "favicon": "./assets/images/logo.jpg"
     },
     "plugins": [
       [
@@ -60,7 +61,6 @@
       "eas": {
         "projectId": "c2d09d4f-61b3-4223-b64a-a4d464c36928"
       }
-    },
-    "owner": "seachat"
+    }
   }
 }
