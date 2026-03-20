@@ -2,6 +2,7 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { messagesTable } from "@workspace/db/schema";
 import { and, or, eq, asc } from "drizzle-orm";
+import { getSocket } from "../socket";
 
 const router = Router();
 
@@ -41,7 +42,15 @@ router.post("/", async (req, res) => {
     .insert(messagesTable)
     .values({ sender, receiver, message: finalMessage, type })
     .returning();
-  return res.status(201).json(inserted[0]);
+  const newMsg = inserted[0];
+
+  const io = getSocket();
+  if (io) {
+    io.to(`user:${sender}`).emit("new_message", newMsg);
+    io.to(`user:${receiver}`).emit("new_message", newMsg);
+  }
+
+  return res.status(201).json(newMsg);
 });
 
 export default router;

@@ -22,6 +22,7 @@ import {
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { io, type Socket } from "socket.io-client";
 
 import SEA from "@/constants/colors";
 import { useAuth } from "@/contexts/AuthContext";
@@ -173,10 +174,11 @@ export default function ChatScreen() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [connected, setConnected] = useState(false);
   const [recording, setRecording] = useState<Audio.Recording | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const inputRef = useRef<TextInput>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const socketRef = useRef<Socket | null>(null);
 
   const fetchMessages = useCallback(async () => {
     if (!user || !token) return;
@@ -196,12 +198,45 @@ export default function ChatScreen() {
       router.replace("/");
       return;
     }
+
     fetchMessages();
-    pollRef.current = setInterval(fetchMessages, 2500);
+
+    const serverUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
+    const socket = io(serverUrl, {
+      path: "/api/socket.io",
+      transports: ["websocket"],
+      reconnection: true,
+      reconnectionDelay: 1000,
+      reconnectionAttempts: 10,
+    });
+    socketRef.current = socket;
+
+    socket.on("connect", () => {
+      setConnected(true);
+      socket.emit("join", String(user.id));
+    });
+
+    socket.on("disconnect", () => {
+      setConnected(false);
+    });
+
+    socket.on("new_message", (msg: Message) => {
+      const isRelevant =
+        (String(msg.sender) === String(user.id) && String(msg.receiver) === String(userId)) ||
+        (String(msg.sender) === String(userId) && String(msg.receiver) === String(user.id));
+      if (isRelevant) {
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === msg.id)) return prev;
+          return [msg, ...prev];
+        });
+      }
+    });
+
     return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
+      socket.disconnect();
+      socketRef.current = null;
     };
-  }, [fetchMessages, token, user]);
+  }, [fetchMessages, token, user, userId]);
 
   const sendText = async () => {
     if (!text.trim() || !user) return;
@@ -214,7 +249,6 @@ export default function ChatScreen() {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ sender: String(user.id), receiver: userId, message: msg, type: "text" }),
       });
-      await fetchMessages();
       inputRef.current?.focus();
     } catch {
     } finally {
@@ -242,7 +276,6 @@ export default function ChatScreen() {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ sender: String(user.id), receiver: userId, message: url, type: fileType }),
       });
-      await fetchMessages();
     } catch (e) {
       Alert.alert("Upload failed", "Could not send file. Please try again.");
     } finally {
@@ -329,7 +362,10 @@ export default function ChatScreen() {
           </View>
           <View style={styles.headerInfo}>
             <Text style={styles.headerName} numberOfLines={1}>{userName}</Text>
-            <Text style={styles.headerStatus}>Tap for info</Text>
+            <View style={styles.statusRow}>
+              <View style={[styles.statusDot, { backgroundColor: connected ? "#4CAF50" : "#9E9E9E" }]} />
+              <Text style={styles.headerStatus}>{connected ? "Live" : "Connecting..."}</Text>
+            </View>
           </View>
         </View>
       </LinearGradient>
@@ -435,7 +471,9 @@ const styles = StyleSheet.create({
   headerAvatarText: { fontFamily: "Inter_700Bold", fontSize: 15, color: SEA.white },
   headerInfo: { flex: 1 },
   headerName: { fontFamily: "Inter_600SemiBold", fontSize: 16, color: SEA.white },
-  headerStatus: { fontFamily: "Inter_400Regular", fontSize: 12, color: "rgba(255,255,255,0.6)" },
+  statusRow: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 2 },
+  statusDot: { width: 7, height: 7, borderRadius: 4 },
+  headerStatus: { fontFamily: "Inter_400Regular", fontSize: 12, color: "rgba(255,255,255,0.7)" },
   messageList: { paddingHorizontal: 12, paddingTop: 16, paddingBottom: 8, flexGrow: 1, justifyContent: "flex-end" },
   emptyChat: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 60 },
   emptyChatText: { fontFamily: "Inter_600SemiBold", fontSize: 17, color: SEA.textPrimary },

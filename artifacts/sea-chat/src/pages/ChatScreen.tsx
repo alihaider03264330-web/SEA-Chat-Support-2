@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { apiGet, apiPost, apiUpload } from "@/lib/api";
+import { getSocket, disconnectSocket } from "@/lib/socket";
 import { type AuthUser } from "@/lib/auth";
 import { ArrowLeft, Send, Image, FileText, Mic, MicOff, Play, Pause, Download } from "lucide-react";
 
@@ -29,6 +30,7 @@ export default function ChatScreen({ currentUser, targetUser, onBack }: ChatScre
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
+  const [connected, setConnected] = useState(false);
   const [playingVoice, setPlayingVoice] = useState<number | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -36,7 +38,6 @@ export default function ChatScreen({ currentUser, targetUser, onBack }: ChatScre
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
   const fetchMessages = useCallback(async () => {
@@ -52,11 +53,44 @@ export default function ChatScreen({ currentUser, targetUser, onBack }: ChatScre
 
   useEffect(() => {
     fetchMessages();
-    pollRef.current = setInterval(fetchMessages, 2000);
-    return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
+
+    const socket = getSocket();
+
+    const handleConnect = () => {
+      setConnected(true);
+      socket.emit("join", currentUser.username);
     };
-  }, [fetchMessages]);
+
+    const handleDisconnect = () => {
+      setConnected(false);
+    };
+
+    const handleNewMessage = (msg: Message) => {
+      const isRelevant =
+        (msg.sender === currentUser.username && msg.receiver === targetUser.username) ||
+        (msg.sender === targetUser.username && msg.receiver === currentUser.username);
+      if (isRelevant) {
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === msg.id)) return prev;
+          return [...prev, msg];
+        });
+      }
+    };
+
+    if (socket.connected) {
+      handleConnect();
+    }
+
+    socket.on("connect", handleConnect);
+    socket.on("disconnect", handleDisconnect);
+    socket.on("new_message", handleNewMessage);
+
+    return () => {
+      socket.off("connect", handleConnect);
+      socket.off("disconnect", handleDisconnect);
+      socket.off("new_message", handleNewMessage);
+    };
+  }, [fetchMessages, currentUser.username, targetUser.username]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -66,13 +100,12 @@ export default function ChatScreen({ currentUser, targetUser, onBack }: ChatScre
     if (!content.trim() && type === "text") return;
     setSending(true);
     try {
-      const msg = await apiPost<Message>("/messages", {
+      await apiPost<Message>("/messages", {
         sender: currentUser.username,
         receiver: targetUser.username,
         message: content,
         type,
       });
-      setMessages((prev) => [...prev, msg]);
       if (type === "text") setText("");
     } catch (err) {
       console.error(err);
@@ -179,9 +212,13 @@ export default function ChatScreen({ currentUser, targetUser, onBack }: ChatScre
         >
           {targetUser.displayName.charAt(0).toUpperCase()}
         </div>
-        <div>
+        <div className="flex-1">
           <p className="text-white font-semibold leading-none">{targetUser.displayName}</p>
           <p className="text-blue-200 text-xs">@{targetUser.username}</p>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <div className={`w-2 h-2 rounded-full ${connected ? "bg-green-400" : "bg-gray-400"}`} />
+          <span className="text-blue-200 text-xs">{connected ? "Live" : "Connecting..."}</span>
         </div>
       </header>
 

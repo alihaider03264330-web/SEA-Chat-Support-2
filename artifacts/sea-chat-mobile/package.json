@@ -56,8 +56,10 @@
     "zod-validation-error": "^3.4.0"
   },
   "dependencies": {
+    "engine.io-client": "^6.6.4",
     "expo-av": "^16.0.8",
     "expo-document-picker": "^14.0.8",
-    "expo-file-system": "^19.0.21"
+    "expo-file-system": "^19.0.21",
+    "socket.io-client": "^4.8.3"
   }
 }

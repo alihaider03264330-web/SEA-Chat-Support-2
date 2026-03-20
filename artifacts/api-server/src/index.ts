@@ -1,4 +1,6 @@
+import { createServer } from "http";
 import app from "./app";
+import { initSocket } from "./socket";
 import { logger } from "./lib/logger";
 
 const rawPort = process.env["PORT"];
@@ -15,6 +17,9 @@ if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
-app.listen(port, () => {
+const httpServer = createServer(app);
+initSocket(httpServer);
+
+httpServer.listen(port, () => {
   logger.info({ port }, "Server listening");
 });
