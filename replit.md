@@ -22,11 +22,15 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 Full-stack real-time chat web app based on Flutter/Firebase design.
 - Splash screen with SEA branding (navy #1A237E gradient)
 - Login / Register with username + password
-- Contact list with search
+- Contact list with search (filtered: users only see admin-assigned contacts)
 - Chat screen: text, image, PDF, voice note messages
 - Privacy masking: phone numbers and emails auto-hidden in text messages
 - Polling-based real-time updates (2s interval)
 - Voice recording via MediaRecorder API
+- **Admin Panel** at `/admin` — login with ADMIN_USERNAME / ADMIN_PASSWORD env vars (currently AliHaider)
+  - Manage users (add/edit/delete), roles: student, tutor, admin
+  - Assign contacts (student ↔ tutor) — users only see their assigned contacts
+  - Monitor all conversations and delete individual messages
 
 ### SEA Chat Mobile (`artifacts/sea-chat-mobile`)
 Expo React Native mobile app — can be built into an Android APK via EAS.
