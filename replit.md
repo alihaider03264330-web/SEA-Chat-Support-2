@@ -28,6 +28,22 @@ Full-stack real-time chat web app based on Flutter/Firebase design.
 - Polling-based real-time updates (2s interval)
 - Voice recording via MediaRecorder API
 
+### SEA Chat Mobile (`artifacts/sea-chat-mobile`)
+Expo React Native mobile app — can be built into an Android APK via EAS.
+- Stack: Expo SDK 54, Expo Router v6, TypeScript
+- SEA brand navy gradient (#1A237E → #3949AB → #5C6BC0)
+- Login / Register screens with animated card UI
+- Contact list screen — shows all users, pull-to-refresh
+- Chat screen — inverted FlatList, polling every 2.5s
+  - Text messages with privacy masking (server-side)
+  - Image upload (expo-image-picker)
+  - PDF upload (expo-document-picker)
+  - Voice note recording (expo-av)
+- Voice playback with waveform indicator
+- Keyboard handling via react-native-keyboard-controller
+- Safe area insets for all screen types
+- To build APK: use EAS Build (`eas build -p android`)
+
 ## Structure
 
 ```text

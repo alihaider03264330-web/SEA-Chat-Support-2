@@ -1,0 +1,526 @@
+import { Feather } from "@expo/vector-icons";
+import { Audio } from "expo-av";
+import * as DocumentPicker from "expo-document-picker";
+import { fetch as expoFetch } from "expo/fetch";
+import * as Haptics from "expo-haptics";
+import { Image } from "expo-image";
+import * as ImagePicker from "expo-image-picker";
+import { LinearGradient } from "expo-linear-gradient";
+import { router, useLocalSearchParams } from "expo-router";
+import { File } from "expo-file-system";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import SEA from "@/constants/colors";
+import { useAuth } from "@/contexts/AuthContext";
+
+interface Message {
+  id: number;
+  sender: string;
+  receiver: string;
+  message: string;
+  type: "text" | "image" | "pdf" | "voice";
+  timestamp: string;
+}
+
+function getInitials(name: string) {
+  return name
+    .split(" ")
+    .map((n) => n[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2);
+}
+
+function formatTime(ts: string) {
+  const d = new Date(ts);
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function MessageBubble({
+  msg,
+  isMine,
+  apiBase,
+}: {
+  msg: Message;
+  isMine: boolean;
+  apiBase: string;
+}) {
+  const [playing, setPlaying] = useState(false);
+  const soundRef = useRef<Audio.Sound | null>(null);
+
+  const playVoice = async () => {
+    try {
+      if (playing) {
+        await soundRef.current?.stopAsync();
+        setPlaying(false);
+        return;
+      }
+      const url = msg.message.startsWith("http")
+        ? msg.message
+        : `https://${process.env.EXPO_PUBLIC_DOMAIN}${msg.message}`;
+      const { sound } = await Audio.Sound.createAsync({ uri: url });
+      soundRef.current = sound;
+      setPlaying(true);
+      await sound.playAsync();
+      sound.setOnPlaybackStatusUpdate((status) => {
+        if (status.isLoaded && status.didJustFinish) {
+          setPlaying(false);
+        }
+      });
+    } catch {
+      setPlaying(false);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      soundRef.current?.unloadAsync();
+    };
+  }, []);
+
+  const mediaUrl = msg.message.startsWith("http")
+    ? msg.message
+    : `https://${process.env.EXPO_PUBLIC_DOMAIN}${msg.message}`;
+
+  return (
+    <View style={[styles.bubbleRow, isMine && styles.bubbleRowMine]}>
+      {msg.type === "text" && (
+        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}>
+          <Text style={[styles.bubbleText, isMine ? styles.bubbleTextMine : styles.bubbleTextTheirs]}>
+            {msg.message}
+          </Text>
+          <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
+            {formatTime(msg.timestamp)}
+          </Text>
+        </View>
+      )}
+      {msg.type === "image" && (
+        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia]}>
+          <Image source={{ uri: mediaUrl }} style={styles.msgImage} contentFit="cover" />
+          <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, { marginTop: 4 }]}>
+            {formatTime(msg.timestamp)}
+          </Text>
+        </View>
+      )}
+      {msg.type === "pdf" && (
+        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}>
+          <View style={styles.pdfRow}>
+            <Feather name="file-text" size={28} color={isMine ? SEA.white : SEA.navyMid} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.pdfLabel, isMine ? { color: SEA.white } : { color: SEA.textPrimary }]}>
+                PDF Document
+              </Text>
+              <Text style={[styles.pdfSub, isMine ? { color: "rgba(255,255,255,0.7)" } : { color: SEA.textSecondary }]}>
+                Tap to view
+              </Text>
+            </View>
+          </View>
+          <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
+            {formatTime(msg.timestamp)}
+          </Text>
+        </View>
+      )}
+      {msg.type === "voice" && (
+        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}>
+          <Pressable onPress={playVoice} style={styles.voiceRow}>
+            <View style={[styles.playBtn, { backgroundColor: isMine ? "rgba(255,255,255,0.2)" : SEA.navyMid }]}>
+              <Feather name={playing ? "square" : "play"} size={18} color={SEA.white} />
+            </View>
+            <View style={styles.waveform}>
+              {[...Array(12)].map((_, i) => (
+                <View
+                  key={i}
+                  style={[
+                    styles.bar,
+                    {
+                      height: 8 + Math.sin((i + 1) * 0.8) * 10,
+                      backgroundColor: isMine ? "rgba(255,255,255,0.6)" : SEA.navyLight,
+                    },
+                  ]}
+                />
+              ))}
+            </View>
+            <Text style={[styles.voiceLabel, isMine ? { color: "rgba(255,255,255,0.8)" } : { color: SEA.textSecondary }]}>
+              Voice
+            </Text>
+          </Pressable>
+          <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
+            {formatTime(msg.timestamp)}
+          </Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+export default function ChatScreen() {
+  const insets = useSafeAreaInsets();
+  const { userId, userName } = useLocalSearchParams<{ userId: string; userName: string }>();
+  const { user, token, apiBase } = useAuth();
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [recording, setRecording] = useState<Audio.Recording | null>(null);
+  const [isRecording, setIsRecording] = useState(false);
+  const inputRef = useRef<TextInput>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const fetchMessages = useCallback(async () => {
+    if (!user || !token) return;
+    try {
+      const res = await fetch(
+        `${apiBase}/messages?sender=${user.id}&receiver=${userId}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (!res.ok) return;
+      const data: Message[] = await res.json();
+      setMessages(data.reverse());
+    } catch {}
+  }, [apiBase, user, token, userId]);
+
+  useEffect(() => {
+    if (!token || !user) {
+      router.replace("/");
+      return;
+    }
+    fetchMessages();
+    pollRef.current = setInterval(fetchMessages, 2500);
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current);
+    };
+  }, [fetchMessages, token, user]);
+
+  const sendText = async () => {
+    if (!text.trim() || !user) return;
+    const msg = text.trim();
+    setText("");
+    setSending(true);
+    try {
+      await fetch(`${apiBase}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ sender: String(user.id), receiver: userId, message: msg, type: "text" }),
+      });
+      await fetchMessages();
+      inputRef.current?.focus();
+    } catch {
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const uploadAndSend = async (uri: string, fileType: "image" | "pdf" | "voice", name: string, mimeType: string) => {
+    if (!user) return;
+    setSending(true);
+    try {
+      const formData = new FormData();
+      const file = new File(uri);
+      formData.append("file", file);
+      formData.append("type", fileType);
+      const uploadRes = await expoFetch(`https://${process.env.EXPO_PUBLIC_DOMAIN}/api/media/upload`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
+      if (!uploadRes.ok) throw new Error("Upload failed");
+      const { url } = await uploadRes.json();
+      await fetch(`${apiBase}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ sender: String(user.id), receiver: userId, message: url, type: fileType }),
+      });
+      await fetchMessages();
+    } catch (e) {
+      Alert.alert("Upload failed", "Could not send file. Please try again.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const pickImage = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== "granted") {
+      Alert.alert("Permission needed", "Allow access to your photos to send images.");
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.8,
+    });
+    if (!result.canceled && result.assets[0]) {
+      const asset = result.assets[0];
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      await uploadAndSend(asset.uri, "image", asset.fileName ?? "image.jpg", asset.mimeType ?? "image/jpeg");
+    }
+  };
+
+  const pickDocument = async () => {
+    const result = await DocumentPicker.getDocumentAsync({ type: "application/pdf" });
+    if (!result.canceled && result.assets[0]) {
+      const asset = result.assets[0];
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      await uploadAndSend(asset.uri, "pdf", asset.name, "application/pdf");
+    }
+  };
+
+  const startRecording = async () => {
+    try {
+      const { status } = await Audio.requestPermissionsAsync();
+      if (status !== "granted") {
+        Alert.alert("Permission needed", "Allow microphone access to send voice notes.");
+        return;
+      }
+      await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
+      const { recording } = await Audio.Recording.createAsync(
+        Audio.RecordingOptionsPresets.HIGH_QUALITY
+      );
+      setRecording(recording);
+      setIsRecording(true);
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    } catch {
+      Alert.alert("Error", "Could not start recording.");
+    }
+  };
+
+  const stopRecording = async () => {
+    if (!recording) return;
+    setIsRecording(false);
+    try {
+      await recording.stopAndUnloadAsync();
+      await Audio.setAudioModeAsync({ allowsRecordingIOS: false });
+      const uri = recording.getURI();
+      setRecording(null);
+      if (uri) {
+        await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        await uploadAndSend(uri, "voice", "voice.m4a", "audio/m4a");
+      }
+    } catch {
+      setRecording(null);
+    }
+  };
+
+  const isMine = (msg: Message) => String(msg.sender) === String(user?.id);
+
+  return (
+    <View style={styles.container}>
+      <LinearGradient
+        colors={[SEA.navy, SEA.navyMid]}
+        style={[styles.header, { paddingTop: insets.top + 10 }]}
+      >
+        <View style={styles.headerRow}>
+          <Pressable onPress={() => router.back()} style={styles.backBtn}>
+            <Feather name="arrow-left" size={22} color={SEA.white} />
+          </Pressable>
+          <View style={styles.headerAvatar}>
+            <Text style={styles.headerAvatarText}>{getInitials(userName ?? "?")}</Text>
+          </View>
+          <View style={styles.headerInfo}>
+            <Text style={styles.headerName} numberOfLines={1}>{userName}</Text>
+            <Text style={styles.headerStatus}>Tap for info</Text>
+          </View>
+        </View>
+      </LinearGradient>
+
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior="padding"
+        keyboardVerticalOffset={0}
+      >
+        <FlatList
+          data={messages}
+          keyExtractor={(item) => item.id.toString()}
+          renderItem={({ item }) => (
+            <MessageBubble msg={item} isMine={isMine(item)} apiBase={apiBase} />
+          )}
+          inverted
+          contentContainerStyle={styles.messageList}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          ListEmptyComponent={
+            <View style={styles.emptyChat}>
+              <Feather name="message-circle" size={40} color={SEA.textLight} />
+              <Text style={styles.emptyChatText}>No messages yet</Text>
+              <Text style={styles.emptyChatSub}>Say hello!</Text>
+            </View>
+          }
+        />
+
+        <View style={[styles.inputBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+          <Pressable onPress={pickImage} style={styles.actionBtn} hitSlop={8}>
+            <Feather name="image" size={22} color={SEA.navyLight} />
+          </Pressable>
+          <Pressable onPress={pickDocument} style={styles.actionBtn} hitSlop={8}>
+            <Feather name="paperclip" size={22} color={SEA.navyLight} />
+          </Pressable>
+
+          <View style={styles.textInputWrap}>
+            <TextInput
+              ref={inputRef}
+              style={styles.textInput}
+              placeholder="Message..."
+              placeholderTextColor={SEA.textLight}
+              value={text}
+              onChangeText={setText}
+              multiline
+              maxLength={2000}
+            />
+          </View>
+
+          {text.trim().length > 0 ? (
+            <Pressable
+              onPress={sendText}
+              disabled={sending}
+              style={({ pressed }) => [styles.sendBtn, pressed && { opacity: 0.8 }]}
+            >
+              {sending ? (
+                <ActivityIndicator color={SEA.white} size="small" />
+              ) : (
+                <Feather name="send" size={18} color={SEA.white} />
+              )}
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={isRecording ? stopRecording : startRecording}
+              style={({ pressed }) => [
+                styles.sendBtn,
+                isRecording && { backgroundColor: SEA.danger },
+                pressed && { opacity: 0.8 },
+              ]}
+              hitSlop={8}
+            >
+              <Feather name={isRecording ? "square" : "mic"} size={18} color={SEA.white} />
+            </Pressable>
+          )}
+        </View>
+      </KeyboardAvoidingView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: "#EEF0F8" },
+  flex: { flex: 1 },
+  header: { paddingHorizontal: 16, paddingBottom: 14 },
+  headerRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  backBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "rgba(255,255,255,0.15)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.25)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerAvatarText: { fontFamily: "Inter_700Bold", fontSize: 15, color: SEA.white },
+  headerInfo: { flex: 1 },
+  headerName: { fontFamily: "Inter_600SemiBold", fontSize: 16, color: SEA.white },
+  headerStatus: { fontFamily: "Inter_400Regular", fontSize: 12, color: "rgba(255,255,255,0.6)" },
+  messageList: { paddingHorizontal: 12, paddingTop: 16, paddingBottom: 8, flexGrow: 1, justifyContent: "flex-end" },
+  emptyChat: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 60 },
+  emptyChatText: { fontFamily: "Inter_600SemiBold", fontSize: 17, color: SEA.textPrimary },
+  emptyChatSub: { fontFamily: "Inter_400Regular", fontSize: 14, color: SEA.textSecondary },
+  bubbleRow: { flexDirection: "row", marginVertical: 3, alignItems: "flex-end" },
+  bubbleRowMine: { justifyContent: "flex-end" },
+  bubble: {
+    maxWidth: "75%",
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  bubbleMedia: { paddingHorizontal: 8, paddingVertical: 8 },
+  bubbleMine: { backgroundColor: SEA.navyMid, borderBottomRightRadius: 4 },
+  bubbleTheirs: { backgroundColor: SEA.white, borderBottomLeftRadius: 4 },
+  bubbleText: { fontFamily: "Inter_400Regular", fontSize: 15, lineHeight: 22 },
+  bubbleTextMine: { color: SEA.white },
+  bubbleTextTheirs: { color: SEA.textPrimary },
+  bubbleTime: { fontFamily: "Inter_400Regular", fontSize: 11, marginTop: 4, alignSelf: "flex-end" },
+  bubbleTimeMine: { color: "rgba(255,255,255,0.6)" },
+  bubbleTimeTheirs: { color: SEA.textLight },
+  msgImage: { width: 200, height: 200, borderRadius: 12 },
+  pdfRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  pdfLabel: { fontFamily: "Inter_600SemiBold", fontSize: 14 },
+  pdfSub: { fontFamily: "Inter_400Regular", fontSize: 12 },
+  voiceRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  playBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  waveform: { flexDirection: "row", alignItems: "center", gap: 3, flex: 1 },
+  bar: { width: 3, borderRadius: 2, backgroundColor: SEA.navyLight },
+  voiceLabel: { fontFamily: "Inter_400Regular", fontSize: 12 },
+  inputBar: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    backgroundColor: SEA.white,
+    borderTopWidth: 1,
+    borderTopColor: SEA.border,
+    gap: 8,
+  },
+  actionBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: SEA.inputBg,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 2,
+  },
+  textInputWrap: {
+    flex: 1,
+    backgroundColor: SEA.inputBg,
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: Platform.OS === "ios" ? 10 : 6,
+    borderWidth: 1,
+    borderColor: SEA.border,
+    maxHeight: 120,
+    justifyContent: "center",
+  },
+  textInput: {
+    fontFamily: "Inter_400Regular",
+    fontSize: 15,
+    color: SEA.textPrimary,
+    maxHeight: 100,
+    padding: 0,
+  },
+  sendBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: SEA.navyMid,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 2,
+  },
+});
