@@ -23,7 +23,7 @@ export default function HomeScreen({ currentUser, onLogout }: HomeScreenProps) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    apiGet<User[]>("/users")
+    apiGet<User[]>(`/users?forUser=${encodeURIComponent(currentUser.username)}`)
       .then((data) => setUsers(data.filter((u) => u.username !== currentUser.username)))
       .catch(console.error)
       .finally(() => setLoading(false));

@@ -45,3 +45,9 @@ expertMode = true
 [postMerge]
 path = "scripts/post-merge.sh"
 timeoutMs = 20000
+
+[userenv]
+
+[userenv.shared]
+ADMIN_USERNAME = "seachat_admin"
+ADMIN_PASSWORD = "SEAchat@admin786"

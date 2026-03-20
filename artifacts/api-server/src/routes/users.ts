@@ -1,15 +1,43 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { usersTable } from "@workspace/db/schema";
+import { usersTable, userContactsTable } from "@workspace/db/schema";
+import { eq, inArray } from "drizzle-orm";
 
 const router = Router();
 
-router.get("/", async (_req, res) => {
+router.get("/", async (req, res) => {
+  const { forUser } = req.query as { forUser?: string };
+
+  if (forUser) {
+    const contacts = await db
+      .select()
+      .from(userContactsTable)
+      .where(eq(userContactsTable.username, forUser));
+
+    if (contacts.length === 0) {
+      return res.json([]);
+    }
+
+    const contactUsernames = contacts.map((c) => c.contactUsername);
+    const users = await db
+      .select({
+        id: usersTable.id,
+        username: usersTable.username,
+        displayName: usersTable.displayName,
+        role: usersTable.role,
+        createdAt: usersTable.createdAt,
+      })
+      .from(usersTable)
+      .where(inArray(usersTable.username, contactUsernames));
+    return res.json(users);
+  }
+
   const users = await db
     .select({
       id: usersTable.id,
       username: usersTable.username,
       displayName: usersTable.displayName,
+      role: usersTable.role,
       createdAt: usersTable.createdAt,
     })
     .from(usersTable);

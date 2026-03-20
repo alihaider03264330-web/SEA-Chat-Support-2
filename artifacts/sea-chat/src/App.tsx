@@ -5,13 +5,28 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import SplashScreen from "@/pages/SplashScreen";
 import LoginScreen from "@/pages/LoginScreen";
 import HomeScreen from "@/pages/HomeScreen";
+import AdminLogin from "@/pages/AdminLogin";
+import AdminDashboard from "@/pages/AdminDashboard";
 import { getStoredUser, type AuthUser } from "@/lib/auth";
+import { getAdminUser } from "@/lib/adminApi";
 
 const queryClient = new QueryClient();
 
+const isAdminPath = window.location.pathname.includes("/admin");
+
 type AppState = "splash" | "login" | "home";
 
-function AppContent() {
+function AdminApp() {
+  const stored = getAdminUser();
+  const [adminUser, setAdminUser] = useState<string | null>(stored);
+
+  if (!adminUser) {
+    return <AdminLogin onLogin={setAdminUser} />;
+  }
+  return <AdminDashboard adminUser={adminUser} onLogout={() => setAdminUser(null)} />;
+}
+
+function ChatApp() {
   const storedUser = getStoredUser();
   const [state, setState] = useState<AppState>(storedUser ? "home" : "splash");
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(storedUser);
@@ -40,6 +55,13 @@ function AppContent() {
       }}
     />
   );
+}
+
+function AppContent() {
+  if (isAdminPath) {
+    return <AdminApp />;
+  }
+  return <ChatApp />;
 }
 
 function App() {

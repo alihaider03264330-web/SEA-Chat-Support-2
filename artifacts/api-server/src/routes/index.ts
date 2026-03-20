@@ -4,6 +4,7 @@ import authRouter from "./auth";
 import usersRouter from "./users";
 import messagesRouter from "./messages";
 import mediaRouter from "./media";
+import adminRouter from "./admin";
 
 const router: IRouter = Router();
 
@@ -12,5 +13,6 @@ router.use("/auth", authRouter);
 router.use("/users", usersRouter);
 router.use("/messages", messagesRouter);
 router.use("/media", mediaRouter);
+router.use("/admin", adminRouter);
 
 export default router;
