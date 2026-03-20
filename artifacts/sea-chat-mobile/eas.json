@@ -9,7 +9,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_DOMAIN": "YOUR_API_DOMAIN_HERE"
+        "EXPO_PUBLIC_DOMAIN": "7ade7cbf-d355-496b-a178-b91849c67420-00-22v0fma7k4nx4.pike.replit.dev"
       }
     },
     "production": {
@@ -17,7 +17,7 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_DOMAIN": "YOUR_API_DOMAIN_HERE"
+        "EXPO_PUBLIC_DOMAIN": "7ade7cbf-d355-496b-a178-b91849c67420-00-22v0fma7k4nx4.pike.replit.dev"
       }
     }
   },
