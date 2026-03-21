@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "e2WzJizGrpl8QbIq66MzX"
+uri = "file://sea-chat-app.tar.gz"
+type = "unspecified"
+title = "SEA Chat — Complete Source Code (.tar.gz)"
