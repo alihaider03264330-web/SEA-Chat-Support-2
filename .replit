@@ -62,48 +62,48 @@ externalPort = 8081
 
 [[ports]]
 localPort = 8082
-externalPort = 8000
-
-[[ports]]
-localPort = 8083
-externalPort = 3001
-
-[[ports]]
-localPort = 8084
-externalPort = 3002
-
-[[ports]]
-localPort = 8085
-externalPort = 4200
-
-[[ports]]
-localPort = 8086
-externalPort = 8008
-
-[[ports]]
-localPort = 22755
-externalPort = 3000
-
-[[ports]]
-localPort = 25720
-externalPort = 80
-
-[[ports]]
-localPort = 25721
 externalPort = 5173
 
 [[ports]]
-localPort = 25722
-externalPort = 6000
-
-[[ports]]
-localPort = 25723
+localPort = 8083
 externalPort = 6800
 
 [[ports]]
-localPort = 25724
+localPort = 8084
+externalPort = 8000
+
+[[ports]]
+localPort = 8085
+externalPort = 80
+
+[[ports]]
+localPort = 8086
+externalPort = 6000
+
+[[ports]]
+localPort = 22755
+externalPort = 3001
+
+[[ports]]
+localPort = 25720
+externalPort = 3000
+
+[[ports]]
+localPort = 25721
 externalPort = 3003
 
 [[ports]]
-localPort = 25725
+localPort = 25722
+externalPort = 4200
+
+[[ports]]
+localPort = 25723
 externalPort = 5000
+
+[[ports]]
+localPort = 25724
+externalPort = 8008
+
+[[ports]]
+localPort = 25725
+externalPort = 3002
