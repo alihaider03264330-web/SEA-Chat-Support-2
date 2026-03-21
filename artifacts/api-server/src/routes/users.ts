@@ -6,19 +6,33 @@ import { eq, inArray } from "drizzle-orm";
 const router = Router();
 
 router.get("/", async (req, res) => {
-  const { forUser } = req.query as { forUser?: string };
+  try {
+    const { forUser } = req.query as { forUser?: string };
 
-  if (forUser) {
-    const contacts = await db
-      .select()
-      .from(userContactsTable)
-      .where(eq(userContactsTable.username, forUser));
+    if (forUser) {
+      const contacts = await db
+        .select()
+        .from(userContactsTable)
+        .where(eq(userContactsTable.username, forUser));
 
-    if (contacts.length === 0) {
-      return res.json([]);
+      if (contacts.length === 0) {
+        return res.json([]);
+      }
+
+      const contactUsernames = contacts.map((c) => c.contactUsername);
+      const users = await db
+        .select({
+          id: usersTable.id,
+          username: usersTable.username,
+          displayName: usersTable.displayName,
+          role: usersTable.role,
+          createdAt: usersTable.createdAt,
+        })
+        .from(usersTable)
+        .where(inArray(usersTable.username, contactUsernames));
+      return res.json(users);
     }
 
-    const contactUsernames = contacts.map((c) => c.contactUsername);
     const users = await db
       .select({
         id: usersTable.id,
@@ -27,21 +41,12 @@ router.get("/", async (req, res) => {
         role: usersTable.role,
         createdAt: usersTable.createdAt,
       })
-      .from(usersTable)
-      .where(inArray(usersTable.username, contactUsernames));
+      .from(usersTable);
     return res.json(users);
+  } catch (err) {
+    console.error("Get users error:", err);
+    return res.status(500).json({ error: "Failed to fetch users" });
   }
-
-  const users = await db
-    .select({
-      id: usersTable.id,
-      username: usersTable.username,
-      displayName: usersTable.displayName,
-      role: usersTable.role,
-      createdAt: usersTable.createdAt,
-    })
-    .from(usersTable);
-  return res.json(users);
 });
 
 export default router;

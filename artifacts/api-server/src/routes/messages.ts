@@ -15,42 +15,52 @@ function maskSensitiveData(text: string): string {
 }
 
 router.get("/", async (req, res) => {
-  const { sender, receiver } = req.query as { sender: string; receiver: string };
-  if (!sender || !receiver) {
-    return res.status(400).json({ error: "sender and receiver required" });
-  }
-  const messages = await db
-    .select()
-    .from(messagesTable)
-    .where(
-      or(
-        and(eq(messagesTable.sender, sender), eq(messagesTable.receiver, receiver)),
-        and(eq(messagesTable.sender, receiver), eq(messagesTable.receiver, sender))
+  try {
+    const { sender, receiver } = req.query as { sender: string; receiver: string };
+    if (!sender || !receiver) {
+      return res.status(400).json({ error: "sender and receiver required" });
+    }
+    const messages = await db
+      .select()
+      .from(messagesTable)
+      .where(
+        or(
+          and(eq(messagesTable.sender, sender), eq(messagesTable.receiver, receiver)),
+          and(eq(messagesTable.sender, receiver), eq(messagesTable.receiver, sender))
+        )
       )
-    )
-    .orderBy(asc(messagesTable.timestamp));
-  return res.json(messages);
+      .orderBy(asc(messagesTable.timestamp));
+    return res.json(messages);
+  } catch (err) {
+    console.error("Get messages error:", err);
+    return res.status(500).json({ error: "Failed to fetch messages" });
+  }
 });
 
 router.post("/", async (req, res) => {
-  const { sender, receiver, message, type } = req.body;
-  if (!sender || !receiver || !message || !type) {
-    return res.status(400).json({ error: "All fields required" });
-  }
-  const finalMessage = type === "text" ? maskSensitiveData(message) : message;
-  const inserted = await db
-    .insert(messagesTable)
-    .values({ sender, receiver, message: finalMessage, type })
-    .returning();
-  const newMsg = inserted[0];
+  try {
+    const { sender, receiver, message, type } = req.body;
+    if (!sender || !receiver || !message || !type) {
+      return res.status(400).json({ error: "All fields required" });
+    }
+    const finalMessage = type === "text" ? maskSensitiveData(message) : message;
+    const inserted = await db
+      .insert(messagesTable)
+      .values({ sender, receiver, message: finalMessage, type })
+      .returning();
+    const newMsg = inserted[0];
 
-  const io = getSocket();
-  if (io) {
-    io.to(`user:${sender}`).emit("new_message", newMsg);
-    io.to(`user:${receiver}`).emit("new_message", newMsg);
-  }
+    const io = getSocket();
+    if (io) {
+      io.to(`user:${sender}`).emit("new_message", newMsg);
+      io.to(`user:${receiver}`).emit("new_message", newMsg);
+    }
 
-  return res.status(201).json(newMsg);
+    return res.status(201).json(newMsg);
+  } catch (err) {
+    console.error("Send message error:", err);
+    return res.status(500).json({ error: "Failed to send message" });
+  }
 });
 
 export default router;
