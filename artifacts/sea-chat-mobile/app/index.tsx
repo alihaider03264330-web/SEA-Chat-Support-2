@@ -33,6 +33,23 @@ export default function LoginScreen() {
   const logoAnim = useRef(new Animated.Value(isWeb ? 1 : 0)).current;
   const formAnim = useRef(new Animated.Value(isWeb ? 1 : 0)).current;
 
+  const adminTapCount = useRef(0);
+  const adminTapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleAdminTap = () => {
+    adminTapCount.current += 1;
+    if (adminTapTimer.current) clearTimeout(adminTapTimer.current);
+    adminTapTimer.current = setTimeout(() => {
+      adminTapCount.current = 0;
+    }, 2000);
+    if (adminTapCount.current >= 5) {
+      adminTapCount.current = 0;
+      if (adminTapTimer.current) clearTimeout(adminTapTimer.current);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      router.push("/admin");
+    }
+  };
+
   useEffect(() => {
     if (isWeb) return;
     Animated.sequence([
@@ -92,9 +109,11 @@ export default function LoginScreen() {
           }
         ]}>
           <Animated.View style={[styles.logoArea, { opacity: logoAnim }]}>
-            <View style={styles.logoCircle}>
-              <Text style={styles.logoText}>SEA</Text>
-            </View>
+            <Pressable onPress={handleAdminTap}>
+              <View style={styles.logoCircle}>
+                <Text style={styles.logoText}>SEA</Text>
+              </View>
+            </Pressable>
             <Text style={styles.tagline}>Secrets Of Success, Wide Open</Text>
           </Animated.View>
 
