@@ -20,11 +20,11 @@ import { useAuth } from "@/contexts/AuthContext";
 interface Contact {
   id: number;
   username: string;
-  fullName: string;
-  email: string;
+  displayName: string;
 }
 
 function getInitials(name: string) {
+  if (!name) return "?";
   return name
     .split(" ")
     .map((n) => n[0])
@@ -48,10 +48,10 @@ function ContactItem({ contact, onPress }: { contact: Contact; onPress: () => vo
       style={({ pressed }) => [styles.contactItem, pressed && styles.contactItemPressed]}
     >
       <View style={[styles.avatar, { backgroundColor: avatarColor(contact.id) }]}>
-        <Text style={styles.avatarText}>{getInitials(contact.fullName)}</Text>
+        <Text style={styles.avatarText}>{getInitials(contact.displayName)}</Text>
       </View>
       <View style={styles.contactInfo}>
-        <Text style={styles.contactName}>{contact.fullName}</Text>
+        <Text style={styles.contactName}>{contact.displayName}</Text>
         <Text style={styles.contactUsername}>@{contact.username}</Text>
       </View>
       <Feather name="chevron-right" size={18} color={SEA.textLight} />
@@ -110,7 +110,7 @@ export default function ContactsScreen() {
 
   const handleContactPress = async (contact: Contact) => {
     await Haptics.selectionAsync();
-    router.push({ pathname: "/chat/[userId]", params: { userId: contact.id, userName: contact.fullName } });
+    router.push({ pathname: "/chat/[userId]", params: { userId: contact.id, userName: contact.displayName } });
   };
 
   const tapCountRef = useRef(0);
@@ -137,7 +137,7 @@ export default function ContactsScreen() {
           <Pressable onPress={handleTitleTap}>
             <Text style={styles.headerTitle}>SEA Chat</Text>
             <Text style={styles.headerSubtitle}>
-              {user?.fullName ?? user?.username ?? ""}
+              {user?.displayName ?? user?.username ?? ""}
             </Text>
           </Pressable>
           <Pressable onPress={handleLogout} style={styles.logoutBtn}>

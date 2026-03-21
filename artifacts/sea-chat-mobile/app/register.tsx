@@ -22,23 +22,22 @@ import { useAuth } from "@/contexts/AuthContext";
 export default function RegisterScreen() {
   const insets = useSafeAreaInsets();
   const { register } = useAuth();
-  const [fullName, setFullName] = useState("");
+  const [displayName, setDisplayName] = useState("");
   const [username, setUsername] = useState("");
-  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   const handleRegister = async () => {
-    if (!fullName.trim() || !username.trim() || !email.trim() || !password.trim()) {
+    if (!displayName.trim() || !username.trim() || !password.trim()) {
       setError("Please fill in all fields");
       return;
     }
     setError("");
     setLoading(true);
     try {
-      await register(username.trim(), password, fullName.trim(), email.trim());
+      await register(username.trim(), password, displayName.trim());
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       router.replace("/contacts");
     } catch (e: unknown) {
@@ -82,8 +81,8 @@ export default function RegisterScreen() {
                   style={styles.input}
                   placeholder="Full Name"
                   placeholderTextColor={SEA.textLight}
-                  value={fullName}
-                  onChangeText={setFullName}
+                  value={displayName}
+                  onChangeText={setDisplayName}
                   autoCapitalize="words"
                 />
               </View>
@@ -97,18 +96,6 @@ export default function RegisterScreen() {
                   onChangeText={setUsername}
                   autoCapitalize="none"
                   autoCorrect={false}
-                />
-              </View>
-              <View style={styles.inputWrap}>
-                <Feather name="mail" size={18} color={SEA.navyLight} style={styles.inputIcon} />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Email address"
-                  placeholderTextColor={SEA.textLight}
-                  value={email}
-                  onChangeText={setEmail}
-                  autoCapitalize="none"
-                  keyboardType="email-address"
                 />
               </View>
               <View style={styles.inputWrap}>

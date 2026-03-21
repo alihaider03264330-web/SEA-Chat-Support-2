@@ -6,8 +6,7 @@ const API_BASE = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api`;
 export interface User {
   id: number;
   username: string;
-  fullName: string;
-  email: string;
+  displayName: string;
 }
 
 interface AuthContextValue {
@@ -15,7 +14,7 @@ interface AuthContextValue {
   token: string | null;
   isLoading: boolean;
   login: (username: string, password: string) => Promise<void>;
-  register: (username: string, password: string, fullName: string, email: string) => Promise<void>;
+  register: (username: string, password: string, displayName: string) => Promise<void>;
   logout: () => Promise<void>;
   apiBase: string;
 }
@@ -60,13 +59,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const register = useCallback(async (
     username: string,
     password: string,
-    fullName: string,
-    email: string
+    displayName: string,
   ) => {
     const res = await fetch(`${API_BASE}/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password, fullName, email }),
+      body: JSON.stringify({ username, password, displayName }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Registration failed");
