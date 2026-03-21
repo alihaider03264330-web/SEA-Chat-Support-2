@@ -29,16 +29,28 @@ const ROLE_COLORS: Record<string, string> = { admin: "#7c3aed", tutor: "#0891b2"
 
 async function adminFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = await AsyncStorage.getItem("sea_admin_token");
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Basic ${token}` } : {}),
-      ...options.headers,
-    },
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || "Request failed");
+  const url = `${API_BASE}${path}`;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Basic ${token}` } : {}),
+        ...options.headers,
+      },
+    });
+  } catch (networkErr) {
+    throw new Error(`Network error — cannot reach server.\nURL: ${url}\n${networkErr}`);
+  }
+  const text = await res.text();
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error(`Server returned non-JSON response (HTTP ${res.status}).\nURL: ${url}\nResponse starts with: ${text.slice(0, 120)}`);
+  }
+  if (!res.ok) throw new Error((data as { error?: string }).error || "Request failed");
   return data as T;
 }
 
