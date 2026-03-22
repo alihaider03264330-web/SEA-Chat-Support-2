@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import SEA from "@/constants/colors";
 import { useAuth } from "@/contexts/AuthContext";
+import { useNotifications } from "@/contexts/NotificationContext";
 
 interface Contact {
   id: number;
@@ -41,20 +42,48 @@ function avatarColor(id: number) {
   return AVATAR_COLORS[id % AVATAR_COLORS.length];
 }
 
-function ContactItem({ contact, onPress }: { contact: Contact; onPress: () => void }) {
+function ContactItem({
+  contact,
+  onPress,
+  unreadCount,
+}: {
+  contact: Contact;
+  onPress: () => void;
+  unreadCount: number;
+}) {
+  const hasUnread = unreadCount > 0;
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.contactItem, pressed && styles.contactItemPressed]}
+      style={({ pressed }) => [
+        styles.contactItem,
+        hasUnread && styles.contactItemUnread,
+        pressed && styles.contactItemPressed,
+      ]}
     >
-      <View style={[styles.avatar, { backgroundColor: avatarColor(contact.id) }]}>
-        <Text style={styles.avatarText}>{getInitials(contact.displayName)}</Text>
+      <View style={styles.avatarWrap}>
+        <View style={[styles.avatar, { backgroundColor: avatarColor(contact.id) }]}>
+          <Text style={styles.avatarText}>{getInitials(contact.displayName)}</Text>
+        </View>
+        {hasUnread && (
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>{unreadCount > 99 ? "99+" : unreadCount}</Text>
+          </View>
+        )}
       </View>
       <View style={styles.contactInfo}>
-        <Text style={styles.contactName}>{contact.displayName}</Text>
+        <Text style={[styles.contactName, hasUnread && styles.contactNameUnread]}>
+          {contact.displayName}
+        </Text>
         <Text style={styles.contactUsername}>@{contact.username}</Text>
       </View>
-      <Feather name="chevron-right" size={18} color={SEA.textLight} />
+      {hasUnread ? (
+        <View style={styles.newMsgTag}>
+          <Text style={styles.newMsgTagText}>New</Text>
+        </View>
+      ) : (
+        <Feather name="chevron-right" size={18} color={SEA.textLight} />
+      )}
     </Pressable>
   );
 }
@@ -62,6 +91,7 @@ function ContactItem({ contact, onPress }: { contact: Contact; onPress: () => vo
 export default function ContactsScreen() {
   const insets = useSafeAreaInsets();
   const { user, token, logout, apiBase } = useAuth();
+  const { unreadCounts, clearUnread } = useNotifications();
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -110,6 +140,7 @@ export default function ContactsScreen() {
 
   const handleContactPress = async (contact: Contact) => {
     await Haptics.selectionAsync();
+    clearUnread(String(contact.id));
     router.push({ pathname: "/chat/[userId]", params: { userId: contact.id, userName: contact.displayName } });
   };
 
@@ -168,10 +199,18 @@ export default function ContactsScreen() {
           </View>
         ) : (
           <FlatList
-            data={contacts}
+            data={[...contacts].sort((a, b) => {
+              const ua = unreadCounts[String(a.id)] ?? 0;
+              const ub = unreadCounts[String(b.id)] ?? 0;
+              return ub - ua;
+            })}
             keyExtractor={(item) => item.id.toString()}
             renderItem={({ item }) => (
-              <ContactItem contact={item} onPress={() => handleContactPress(item)} />
+              <ContactItem
+                contact={item}
+                onPress={() => handleContactPress(item)}
+                unreadCount={unreadCounts[String(item.id)] ?? 0}
+              />
             )}
             refreshControl={
               <RefreshControl
@@ -227,7 +266,17 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     gap: 14,
   },
+  contactItemUnread: {
+    backgroundColor: "#EEF2FF",
+    borderLeftWidth: 3,
+    borderLeftColor: SEA.navyMid,
+  },
   contactItemPressed: { backgroundColor: SEA.inputBg },
+  avatarWrap: {
+    position: "relative",
+    width: 50,
+    height: 50,
+  },
   avatar: {
     width: 50,
     height: 50,
@@ -236,8 +285,40 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   avatarText: { fontFamily: "Inter_700Bold", fontSize: 17, color: SEA.white },
+  badge: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: "#E53935",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 4,
+    borderWidth: 2,
+    borderColor: SEA.white,
+  },
+  badgeText: {
+    fontFamily: "Inter_700Bold",
+    fontSize: 10,
+    color: SEA.white,
+    lineHeight: 14,
+  },
   contactInfo: { flex: 1 },
   contactName: { fontFamily: "Inter_600SemiBold", fontSize: 15, color: SEA.textPrimary },
+  contactNameUnread: { color: SEA.navy },
   contactUsername: { fontFamily: "Inter_400Regular", fontSize: 13, color: SEA.textSecondary, marginTop: 2 },
   separator: { height: 1, backgroundColor: SEA.border, marginLeft: 80 },
+  newMsgTag: {
+    backgroundColor: SEA.navyMid,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  newMsgTagText: {
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 11,
+    color: SEA.white,
+  },
 });

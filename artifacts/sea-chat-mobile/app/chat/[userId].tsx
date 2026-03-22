@@ -26,6 +26,7 @@ import { io, type Socket } from "socket.io-client";
 
 import SEA from "@/constants/colors";
 import { useAuth } from "@/contexts/AuthContext";
+import { useNotifications } from "@/contexts/NotificationContext";
 
 interface Message {
   id: number;
@@ -182,6 +183,7 @@ export default function ChatScreen() {
   const insets = useSafeAreaInsets();
   const { userId, userName } = useLocalSearchParams<{ userId: string; userName: string }>();
   const { user, token, apiBase } = useAuth();
+  const { clearUnread, setActiveChatId } = useNotifications();
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -203,6 +205,16 @@ export default function ChatScreen() {
       setMessages(data.reverse());
     } catch {}
   }, [apiBase, user, token, userId]);
+
+  // Mark this chat as active so the global listener won't fire notifications for it
+  useEffect(() => {
+    if (!userId) return;
+    setActiveChatId(String(userId));
+    clearUnread(String(userId));
+    return () => {
+      setActiveChatId(null);
+    };
+  }, [userId, setActiveChatId, clearUnread]);
 
   useEffect(() => {
     if (!token || !user) {

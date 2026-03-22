@@ -60,6 +60,7 @@
     "expo-av": "^16.0.8",
     "expo-document-picker": "^14.0.8",
     "expo-file-system": "^19.0.21",
+    "expo-notifications": "^55.0.13",
     "socket.io-client": "^4.8.3"
   }
 }
