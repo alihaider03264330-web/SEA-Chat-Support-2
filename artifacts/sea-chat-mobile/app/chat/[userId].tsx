@@ -7,12 +7,12 @@ import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useLocalSearchParams } from "expo-router";
-import { File } from "expo-file-system";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -117,7 +117,17 @@ function MessageBubble({
         </View>
       )}
       {msg.type === "pdf" && (
-        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}>
+        <Pressable
+          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}
+          onPress={() => {
+            const fullUrl = mediaUrl.startsWith("http")
+              ? mediaUrl
+              : `https://${process.env.EXPO_PUBLIC_DOMAIN}${mediaUrl}`;
+            Linking.openURL(fullUrl).catch(() =>
+              Alert.alert("Cannot open", "Unable to open PDF. Try a different viewer.")
+            );
+          }}
+        >
           <View style={styles.pdfRow}>
             <Feather name="file-text" size={28} color={isMine ? SEA.white : SEA.navyMid} />
             <View style={{ flex: 1 }}>
@@ -125,14 +135,15 @@ function MessageBubble({
                 PDF Document
               </Text>
               <Text style={[styles.pdfSub, isMine ? { color: "rgba(255,255,255,0.7)" } : { color: SEA.textSecondary }]}>
-                Tap to view
+                Tap to open
               </Text>
             </View>
+            <Feather name="external-link" size={16} color={isMine ? "rgba(255,255,255,0.7)" : SEA.textSecondary} />
           </View>
           <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
             {formatTime(msg.timestamp)}
           </Text>
-        </View>
+        </Pressable>
       )}
       {msg.type === "voice" && (
         <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}>
@@ -261,15 +272,17 @@ export default function ChatScreen() {
     setSending(true);
     try {
       const formData = new FormData();
-      const file = new File(uri);
-      formData.append("file", file);
+      formData.append("file", { uri, name, type: mimeType } as unknown as Blob);
       formData.append("type", fileType);
-      const uploadRes = await expoFetch(`https://${process.env.EXPO_PUBLIC_DOMAIN}/api/media/upload`, {
+      const uploadRes = await fetch(`https://${process.env.EXPO_PUBLIC_DOMAIN}/api/media/upload`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
         body: formData,
       });
-      if (!uploadRes.ok) throw new Error("Upload failed");
+      if (!uploadRes.ok) {
+        const errText = await uploadRes.text();
+        throw new Error(errText || "Upload failed");
+      }
       const { url } = await uploadRes.json();
       await fetch(`${apiBase}/messages`, {
         method: "POST",
@@ -333,15 +346,25 @@ export default function ChatScreen() {
     setIsRecording(false);
     try {
       await recording.stopAndUnloadAsync();
-      await Audio.setAudioModeAsync({ allowsRecordingIOS: false });
+      await Audio.setAudioModeAsync({ allowsRecordingIOS: false, playsInSilentModeIOS: true });
       const uri = recording.getURI();
       setRecording(null);
       if (uri) {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        await uploadAndSend(uri, "voice", "voice.m4a", "audio/m4a");
+        const ext = uri.split(".").pop()?.toLowerCase() ?? "m4a";
+        const mimeMap: Record<string, string> = {
+          m4a: "audio/m4a",
+          aac: "audio/aac",
+          caf: "audio/x-caf",
+          wav: "audio/wav",
+          mp4: "audio/mp4",
+        };
+        const mimeType = mimeMap[ext] ?? "audio/m4a";
+        await uploadAndSend(uri, "voice", `voice.${ext}`, mimeType);
       }
     } catch {
       setRecording(null);
+      Alert.alert("Error", "Could not send voice note. Please try again.");
     }
   };
 

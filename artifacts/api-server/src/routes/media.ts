@@ -22,7 +22,7 @@ const upload = multer({
   storage,
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    const allowed = [".jpg", ".jpeg", ".png", ".pdf", ".aac", ".mp3", ".webm", ".ogg"];
+    const allowed = [".jpg", ".jpeg", ".png", ".pdf", ".aac", ".mp3", ".webm", ".ogg", ".m4a", ".wav", ".caf"];
     const ext = path.extname(file.originalname).toLowerCase();
     if (allowed.includes(ext)) {
       cb(null, true);
