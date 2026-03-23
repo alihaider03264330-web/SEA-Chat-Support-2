@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1071664718745",
+    "project_id": "sea-chat-support",
+    "storage_bucket": "sea-chat-support.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1071664718745:android:c50cc13af89f5dae5b2908",
+        "android_client_info": {
+          "package_name": "com.sea.chatsupport"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDbzkUngJp-C6CAVY-8aSIKW-SqV0ASOKk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
