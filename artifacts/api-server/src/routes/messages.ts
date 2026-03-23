@@ -14,20 +14,75 @@ function maskSensitiveData(text: string): string {
     .replace(emailRegex, "[Email Hidden by SEA]");
 }
 
-async function sendExpoPush(pushToken: string, title: string, body: string, data: Record<string, unknown>) {
-  if (!pushToken || !pushToken.startsWith("ExponentPushToken[")) return;
+/**
+ * Send an Expo push notification.
+ * Returns true on success, false if the token was invalid (DeviceNotRegistered).
+ */
+async function sendExpoPush(
+  pushToken: string,
+  title: string,
+  body: string,
+  data: Record<string, unknown>
+): Promise<boolean> {
+  if (!pushToken || !pushToken.startsWith("ExponentPushToken[")) return false;
+
   try {
-    await fetch("https://exp.host/--/api/v2/push/send", {
+    const res = await fetch("https://exp.host/--/api/v2/push/send", {
       method: "POST",
       headers: {
         "Accept": "application/json",
         "Accept-Encoding": "gzip, deflate",
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ to: pushToken, title, body, data, sound: "default", priority: "high" }),
+      body: JSON.stringify({
+        to: pushToken,
+        title,
+        body,
+        data,
+        sound: "default",
+        priority: "high",
+        channelId: "messages",
+      }),
     });
+
+    if (!res.ok) {
+      console.error("Expo push HTTP error:", res.status, await res.text());
+      return false;
+    }
+
+    const json = (await res.json()) as {
+      data?: { status?: string; message?: string; details?: { error?: string } };
+    };
+
+    const ticket = json.data;
+    if (ticket?.status === "error") {
+      const errorCode = ticket.details?.error;
+      console.warn("Expo push ticket error:", errorCode, ticket.message);
+      if (errorCode === "DeviceNotRegistered") {
+        return false; // caller will clear the token
+      }
+    }
+
+    return true;
   } catch (err) {
     console.error("Push send error:", err);
+    return false;
+  }
+}
+
+/**
+ * Clear a stale push token from the database.
+ * Called when Expo reports DeviceNotRegistered.
+ */
+async function clearPushToken(pushToken: string): Promise<void> {
+  try {
+    await db
+      .update(usersTable)
+      .set({ pushToken: null })
+      .where(eq(usersTable.pushToken, pushToken));
+    console.log("Cleared stale push token from database.");
+  } catch (err) {
+    console.error("Failed to clear stale push token:", err);
   }
 }
 
@@ -78,19 +133,28 @@ router.post("/", async (req, res) => {
     // Look up sender name and receiver push token in one query
     let senderName = "New Message";
     let receiverPushToken: string | null = null;
+
     try {
       const senderIdNum = parseInt(sender, 10);
       const receiverIdNum = parseInt(receiver, 10);
       const users = await db
-        .select({ id: usersTable.id, displayName: usersTable.displayName, pushToken: usersTable.pushToken })
+        .select({
+          id: usersTable.id,
+          displayName: usersTable.displayName,
+          pushToken: usersTable.pushToken,
+        })
         .from(usersTable)
         .where(inArray(usersTable.id, [senderIdNum, receiverIdNum]));
+
       for (const u of users) {
         if (u.id === senderIdNum) senderName = u.displayName;
         if (u.id === receiverIdNum) receiverPushToken = u.pushToken ?? null;
       }
-    } catch {}
+    } catch (err) {
+      console.error("User lookup error:", err);
+    }
 
+    // Emit real-time event via Socket.io (foreground delivery)
     const io = getSocket();
     if (io) {
       const payload = { ...newMsg, senderName };
@@ -98,14 +162,27 @@ router.post("/", async (req, res) => {
       io.to(`user:${receiver}`).emit("new_message", payload);
     }
 
-    // Send Expo push notification to receiver (works even when app is killed)
+    // Send Expo push notification (background / killed-app delivery)
     if (receiverPushToken) {
       let pushBody = "";
-      if (type === "text") pushBody = finalMessage.length > 100 ? finalMessage.slice(0, 100) + "…" : finalMessage;
+      if (type === "text")
+        pushBody = finalMessage.length > 100 ? finalMessage.slice(0, 100) + "…" : finalMessage;
       else if (type === "image") pushBody = "📷 Sent a photo";
       else if (type === "pdf") pushBody = `📄 ${fileName || "Sent a document"}`;
       else if (type === "voice") pushBody = "🎤 Sent a voice note";
-      await sendExpoPush(receiverPushToken, senderName, pushBody, { userId: sender, userName: senderName });
+
+      const tokenToSend = receiverPushToken;
+      const success = await sendExpoPush(
+        tokenToSend,
+        senderName,
+        pushBody,
+        { userId: sender, userName: senderName }
+      );
+
+      if (!success) {
+        // Token is invalid — remove it so we don't keep sending to a dead endpoint
+        await clearPushToken(tokenToSend);
+      }
     }
 
     return res.status(201).json(newMsg);

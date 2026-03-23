@@ -9,7 +9,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { AppState, AppStateStatus, Platform } from "react-native";
+import { Alert, AppState, AppStateStatus, Platform } from "react-native";
 import { io, type Socket } from "socket.io-client";
 
 import { useAuth } from "@/contexts/AuthContext";
@@ -40,14 +40,45 @@ const NotificationContext = createContext<NotificationContextValue>({
 
 const UNREAD_STORAGE_KEY = "sea_unread_counts";
 
-async function registerPushToken(apiBase: string, token: string, userId: number, authToken: string) {
+async function registerPushToken(
+  apiBase: string,
+  token: string,
+  userId: number,
+  authToken: string
+): Promise<void> {
   try {
-    await fetch(`${apiBase}/users/push-token`, {
+    const res = await fetch(`${apiBase}/users/push-token`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${authToken}`,
+      },
       body: JSON.stringify({ userId, pushToken: token }),
     });
-  } catch {}
+    if (!res.ok) {
+      console.warn("Push token registration returned non-OK status:", res.status);
+    }
+  } catch (err) {
+    console.warn("Push token registration failed:", err);
+  }
+}
+
+async function getAndRegisterToken(
+  apiBase: string,
+  userId: number,
+  authToken: string
+): Promise<void> {
+  try {
+    const tokenData = await Notifications.getExpoPushTokenAsync({
+      projectId: "c2d09d4f-61b3-4223-b64a-a4d464c36928",
+    });
+    const expoPushToken = tokenData.data;
+    if (expoPushToken) {
+      await registerPushToken(apiBase, expoPushToken, userId, authToken);
+    }
+  } catch (err) {
+    console.warn("Failed to get/register Expo push token:", err);
+  }
 }
 
 export function NotificationProvider({ children }: { children: React.ReactNode }) {
@@ -59,6 +90,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   const activeChatIdRef = useRef<string | null>(null);
   const notificationListener = useRef<Notifications.EventSubscription | null>(null);
   const responseListener = useRef<Notifications.EventSubscription | null>(null);
+  const permissionsGrantedRef = useRef(false);
 
   activeChatIdRef.current = activeChatId;
 
@@ -66,7 +98,9 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   useEffect(() => {
     AsyncStorage.getItem(UNREAD_STORAGE_KEY).then((stored) => {
       if (stored) {
-        try { setUnreadCounts(JSON.parse(stored)); } catch {}
+        try {
+          setUnreadCounts(JSON.parse(stored));
+        } catch {}
       }
     });
   }, []);
@@ -76,16 +110,10 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     AsyncStorage.setItem(UNREAD_STORAGE_KEY, JSON.stringify(unreadCounts));
   }, [unreadCounts]);
 
-  // Track app state
+  // Request permissions, create Android channel, and register Expo push token
   useEffect(() => {
-    const sub = AppState.addEventListener("change", (next) => {
-      appStateRef.current = next;
-    });
-    return () => sub.remove();
-  }, []);
+    if (!user || !token) return;
 
-  // Request permissions, create channel, and register Expo push token
-  useEffect(() => {
     (async () => {
       if (Platform.OS === "android") {
         await Notifications.setNotificationChannelAsync("messages", {
@@ -101,26 +129,48 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
 
       const { status: existingStatus } = await Notifications.getPermissionsAsync();
       let finalStatus = existingStatus;
+
       if (existingStatus !== "granted") {
         const { status } = await Notifications.requestPermissionsAsync();
         finalStatus = status;
       }
 
-      if (finalStatus !== "granted") return;
-
-      // Get Expo push token and register with server
-      try {
-        const tokenData = await Notifications.getExpoPushTokenAsync({
-          projectId: "c2d09d4f-61b3-4223-b64a-a4d464c36928",
-        });
-        const expoPushToken = tokenData.data;
-        if (expoPushToken && user && token) {
-          await registerPushToken(apiBase, expoPushToken, user.id, token);
-        }
-      } catch (err) {
-        console.log("Push token registration failed:", err);
+      if (finalStatus !== "granted") {
+        Alert.alert(
+          "Notifications Disabled",
+          "You won't receive message notifications while the app is closed. To enable them, go to your device Settings and allow notifications for SEA Chat.",
+          [{ text: "OK", style: "default" }]
+        );
+        permissionsGrantedRef.current = false;
+        return;
       }
+
+      permissionsGrantedRef.current = true;
+      await getAndRegisterToken(apiBase, user.id, token);
     })();
+  }, [user, token, apiBase]);
+
+  // Re-register push token every time the app comes to the foreground
+  // This ensures stale/rotated tokens are always updated in the database
+  useEffect(() => {
+    if (!user || !token) return;
+
+    const sub = AppState.addEventListener("change", async (next: AppStateStatus) => {
+      const prev = appStateRef.current;
+      appStateRef.current = next;
+
+      if (next === "active" && prev !== "active" && permissionsGrantedRef.current) {
+        await getAndRegisterToken(apiBase, user.id, token);
+
+        // Re-join the socket room in case the socket reconnected
+        const socket = socketRef.current;
+        if (socket?.connected) {
+          socket.emit("join", String(user.id));
+        }
+      }
+    });
+
+    return () => sub.remove();
   }, [user, token, apiBase]);
 
   // Handle tapping a notification — navigate to the chat
@@ -144,7 +194,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     };
   }, []);
 
-  // Global socket — for foreground/background unread badge + local notification fallback
+  // Global socket — manages foreground unread counts + local notification fallback
   useEffect(() => {
     if (!user || !token) {
       socketRef.current?.disconnect();
@@ -163,6 +213,10 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     socketRef.current = socket;
 
     socket.on("connect", () => {
+      socket.emit("join", String(user.id));
+    });
+
+    socket.on("reconnect", () => {
       socket.emit("join", String(user.id));
     });
 
@@ -188,30 +242,35 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
           [senderId]: (prev[senderId] ?? 0) + 1,
         }));
 
-        // Local notification (works when app is backgrounded but not killed)
-        // Killed-app notifications are handled server-side via Expo Push API
+        // Schedule a local notification only when the app is actively in the
+        // foreground but the user is not viewing that specific chat.
+        // Background and killed-app states are handled by the server-side
+        // Expo Push API which delivers via FCM / APNs.
         const appState = appStateRef.current;
         if (appState === "active") {
-          // Only schedule a local notification when app is active and chat not open
-          // (background/killed cases are handled by the server push notification)
           let body = "";
-          if (msg.type === "text") body = msg.message.length > 80 ? msg.message.slice(0, 80) + "…" : msg.message;
+          if (msg.type === "text")
+            body = msg.message.length > 80 ? msg.message.slice(0, 80) + "…" : msg.message;
           else if (msg.type === "image") body = "📷 Sent a photo";
           else if (msg.type === "pdf") body = `📄 ${msg.fileName || "Sent a document"}`;
           else if (msg.type === "voice") body = "🎤 Sent a voice note";
 
           const title = msg.senderName || "New Message";
 
-          await Notifications.scheduleNotificationAsync({
-            content: {
-              title,
-              body,
-              data: { userId: senderId, userName: msg.senderName ?? "" },
-              sound: "default",
-              ...(Platform.OS === "android" && { channelId: "messages" }),
-            },
-            trigger: null,
-          });
+          try {
+            await Notifications.scheduleNotificationAsync({
+              content: {
+                title,
+                body,
+                data: { userId: senderId, userName: msg.senderName ?? "" },
+                sound: "default",
+                ...(Platform.OS === "android" && { channelId: "messages" }),
+              },
+              trigger: null,
+            });
+          } catch (err) {
+            console.warn("Failed to schedule local notification:", err);
+          }
         }
       }
     });
