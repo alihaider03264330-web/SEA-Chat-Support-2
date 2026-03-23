@@ -51,6 +51,7 @@ timeoutMs = 20000
 [userenv.shared]
 ADMIN_USERNAME = "AliHaider"
 ADMIN_PASSWORD = "Onlinestudy@1"
+EXPO_TOKEN = "GvS4Ct89_0AW8MrcHZ3x71OBSKoLCoi42-GsNfI-"
 
 [[ports]]
 localPort = 8080
