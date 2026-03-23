@@ -49,4 +49,22 @@ router.get("/", async (req, res) => {
   }
 });
 
+// Register or update Expo push token for a user
+router.post("/push-token", async (req, res) => {
+  try {
+    const { userId, pushToken } = req.body as { userId: number; pushToken: string };
+    if (!userId || !pushToken) {
+      return res.status(400).json({ error: "userId and pushToken required" });
+    }
+    await db
+      .update(usersTable)
+      .set({ pushToken })
+      .where(eq(usersTable.id, userId));
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error("Push token error:", err);
+    return res.status(500).json({ error: "Failed to save push token" });
+  }
+});
+
 export default router;

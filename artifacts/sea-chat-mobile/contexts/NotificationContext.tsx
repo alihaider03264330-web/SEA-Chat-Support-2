@@ -40,8 +40,18 @@ const NotificationContext = createContext<NotificationContextValue>({
 
 const UNREAD_STORAGE_KEY = "sea_unread_counts";
 
+async function registerPushToken(apiBase: string, token: string, userId: number, authToken: string) {
+  try {
+    await fetch(`${apiBase}/users/push-token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+      body: JSON.stringify({ userId, pushToken: token }),
+    });
+  } catch {}
+}
+
 export function NotificationProvider({ children }: { children: React.ReactNode }) {
-  const { user, token } = useAuth();
+  const { user, token, apiBase } = useAuth();
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const socketRef = useRef<Socket | null>(null);
@@ -66,7 +76,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     AsyncStorage.setItem(UNREAD_STORAGE_KEY, JSON.stringify(unreadCounts));
   }, [unreadCounts]);
 
-  // Track app state for notification behaviour
+  // Track app state
   useEffect(() => {
     const sub = AppState.addEventListener("change", (next) => {
       appStateRef.current = next;
@@ -74,7 +84,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     return () => sub.remove();
   }, []);
 
-  // Request notification permissions and create channel
+  // Request permissions, create channel, and register Expo push token
   useEffect(() => {
     (async () => {
       if (Platform.OS === "android") {
@@ -88,15 +98,30 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
           showBadge: true,
         });
       }
+
       const { status: existingStatus } = await Notifications.getPermissionsAsync();
+      let finalStatus = existingStatus;
       if (existingStatus !== "granted") {
         const { status } = await Notifications.requestPermissionsAsync();
-        if (status !== "granted") {
-          console.log("Notification permission not granted");
+        finalStatus = status;
+      }
+
+      if (finalStatus !== "granted") return;
+
+      // Get Expo push token and register with server
+      try {
+        const tokenData = await Notifications.getExpoPushTokenAsync({
+          projectId: "c2d09d4f-61b3-4223-b64a-a4d464c36928",
+        });
+        const expoPushToken = tokenData.data;
+        if (expoPushToken && user && token) {
+          await registerPushToken(apiBase, expoPushToken, user.id, token);
         }
+      } catch (err) {
+        console.log("Push token registration failed:", err);
       }
     })();
-  }, []);
+  }, [user, token, apiBase]);
 
   // Handle tapping a notification — navigate to the chat
   useEffect(() => {
@@ -119,7 +144,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     };
   }, []);
 
-  // Global socket connection — active whenever user is logged in
+  // Global socket — for foreground/background unread badge + local notification fallback
   useEffect(() => {
     if (!user || !token) {
       socketRef.current?.disconnect();
@@ -147,6 +172,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       receiver: string;
       message: string;
       type: string;
+      fileName?: string;
       timestamp: string;
       senderName?: string;
     }) => {
@@ -157,29 +183,36 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       const isCurrentlyViewing = activeChatIdRef.current === senderId;
 
       if (!isCurrentlyViewing) {
-        setUnreadCounts((prev) => {
-          const next = { ...prev, [senderId]: (prev[senderId] ?? 0) + 1 };
-          return next;
-        });
+        setUnreadCounts((prev) => ({
+          ...prev,
+          [senderId]: (prev[senderId] ?? 0) + 1,
+        }));
 
-        let body = "";
-        if (msg.type === "text") body = msg.message.length > 80 ? msg.message.slice(0, 80) + "…" : msg.message;
-        else if (msg.type === "image") body = "📷 Sent a photo";
-        else if (msg.type === "pdf") body = "📄 Sent a document";
-        else if (msg.type === "voice") body = "🎤 Sent a voice note";
+        // Local notification (works when app is backgrounded but not killed)
+        // Killed-app notifications are handled server-side via Expo Push API
+        const appState = appStateRef.current;
+        if (appState === "active") {
+          // Only schedule a local notification when app is active and chat not open
+          // (background/killed cases are handled by the server push notification)
+          let body = "";
+          if (msg.type === "text") body = msg.message.length > 80 ? msg.message.slice(0, 80) + "…" : msg.message;
+          else if (msg.type === "image") body = "📷 Sent a photo";
+          else if (msg.type === "pdf") body = `📄 ${msg.fileName || "Sent a document"}`;
+          else if (msg.type === "voice") body = "🎤 Sent a voice note";
 
-        const title = msg.senderName ? `${msg.senderName}` : "New Message";
+          const title = msg.senderName || "New Message";
 
-        await Notifications.scheduleNotificationAsync({
-          content: {
-            title,
-            body,
-            data: { userId: senderId, userName: msg.senderName ?? "" },
-            sound: "default",
-            ...(Platform.OS === "android" && { channelId: "messages" }),
-          },
-          trigger: null,
-        });
+          await Notifications.scheduleNotificationAsync({
+            content: {
+              title,
+              body,
+              data: { userId: senderId, userName: msg.senderName ?? "" },
+              sound: "default",
+              ...(Platform.OS === "android" && { channelId: "messages" }),
+            },
+            trigger: null,
+          });
+        }
       }
     });
 

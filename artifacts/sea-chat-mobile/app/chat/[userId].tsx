@@ -54,24 +54,24 @@ function formatTime(ts: string) {
 
 function SeenTick({ isSeen, isMine }: { isSeen: boolean; isMine: boolean }) {
   if (!isMine) return null;
+  if (isSeen) {
+    return (
+      <View style={tickStyles.wrap}>
+        <Feather name="check" size={12} color="#4FC3F7" style={tickStyles.tick1} />
+        <Feather name="check" size={12} color="#4FC3F7" style={tickStyles.tick2} />
+      </View>
+    );
+  }
   return (
     <View style={tickStyles.wrap}>
-      {isSeen ? (
-        <View style={tickStyles.doubleWrap}>
-          <Feather name="check" size={11} color="#4FC3F7" style={tickStyles.tick1} />
-          <Feather name="check" size={11} color="#4FC3F7" style={tickStyles.tick2} />
-        </View>
-      ) : (
-        <Feather name="check" size={11} color="rgba(255,255,255,0.55)" />
-      )}
+      <Feather name="check" size={12} color="rgba(255,255,255,0.6)" />
     </View>
   );
 }
 
 const tickStyles = StyleSheet.create({
-  wrap: { flexDirection: "row", alignItems: "center", marginLeft: 3, alignSelf: "flex-end" },
-  doubleWrap: { flexDirection: "row", alignItems: "center" },
-  tick1: { marginRight: -6 },
+  wrap: { flexDirection: "row", alignItems: "center", marginLeft: 4, alignSelf: "flex-end" },
+  tick1: { marginRight: -7 },
   tick2: {},
 });
 
@@ -101,9 +101,7 @@ function MessageBubble({
       setPlaying(true);
       await sound.playAsync();
       sound.setOnPlaybackStatusUpdate((status) => {
-        if (status.isLoaded && status.didJustFinish) {
-          setPlaying(false);
-        }
+        if (status.isLoaded && status.didJustFinish) setPlaying(false);
       });
     } catch {
       setPlaying(false);
@@ -111,14 +109,14 @@ function MessageBubble({
   };
 
   useEffect(() => {
-    return () => {
-      soundRef.current?.unloadAsync();
-    };
+    return () => { soundRef.current?.unloadAsync(); };
   }, []);
 
   const mediaUrl = msg.message.startsWith("http")
     ? msg.message
     : `https://${process.env.EXPO_PUBLIC_DOMAIN}${msg.message}`;
+
+  const displayFileName = msg.fileName && msg.fileName.trim() ? msg.fileName.trim() : "Document";
 
   return (
     <View style={[styles.bubbleRow, isMine && styles.bubbleRowMine]}>
@@ -135,6 +133,7 @@ function MessageBubble({
           </View>
         </View>
       )}
+
       {msg.type === "image" && (
         <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia]}>
           <Image source={{ uri: mediaUrl }} style={styles.msgImage} contentFit="cover" />
@@ -146,32 +145,36 @@ function MessageBubble({
           </View>
         </View>
       )}
+
       {msg.type === "pdf" && (
         <Pressable
-          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}
+          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.pdfBubble]}
           onPress={() => {
             const fullUrl = mediaUrl.startsWith("http")
               ? mediaUrl
               : `https://${process.env.EXPO_PUBLIC_DOMAIN}${mediaUrl}`;
             Linking.openURL(fullUrl).catch(() =>
-              Alert.alert("Cannot open", "Unable to open document. Try a different viewer.")
+              Alert.alert("Cannot open", "Unable to open the file. Try a different viewer.")
             );
           }}
         >
           <View style={styles.pdfRow}>
-            <Feather name="file-text" size={28} color={isMine ? SEA.white : SEA.navyMid} />
-            <View style={{ flex: 1 }}>
+            <View style={[styles.pdfIconWrap, { backgroundColor: isMine ? "rgba(255,255,255,0.2)" : "#EEF0F8" }]}>
+              <Feather name="file-text" size={22} color={isMine ? SEA.white : SEA.navyMid} />
+            </View>
+            <View style={styles.pdfTextCol}>
               <Text
-                style={[styles.pdfLabel, isMine ? { color: SEA.white } : { color: SEA.textPrimary }]}
+                style={[styles.pdfLabel, { color: isMine ? SEA.white : SEA.textPrimary }]}
                 numberOfLines={2}
+                ellipsizeMode="middle"
               >
-                {msg.fileName ?? "Document"}
+                {displayFileName}
               </Text>
-              <Text style={[styles.pdfSub, isMine ? { color: "rgba(255,255,255,0.7)" } : { color: SEA.textSecondary }]}>
+              <Text style={[styles.pdfSub, { color: isMine ? "rgba(255,255,255,0.7)" : SEA.textSecondary }]}>
                 Tap to open
               </Text>
             </View>
-            <Feather name="external-link" size={16} color={isMine ? "rgba(255,255,255,0.7)" : SEA.textSecondary} />
+            <Feather name="external-link" size={14} color={isMine ? "rgba(255,255,255,0.6)" : SEA.textSecondary} />
           </View>
           <View style={styles.timeTick}>
             <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
@@ -181,6 +184,7 @@ function MessageBubble({
           </View>
         </Pressable>
       )}
+
       {msg.type === "voice" && (
         <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}>
           <Pressable onPress={playVoice} style={styles.voiceRow}>
@@ -201,7 +205,7 @@ function MessageBubble({
                 />
               ))}
             </View>
-            <Text style={[styles.voiceLabel, isMine ? { color: "rgba(255,255,255,0.8)" } : { color: SEA.textSecondary }]}>
+            <Text style={[styles.voiceLabel, { color: isMine ? "rgba(255,255,255,0.8)" : SEA.textSecondary }]}>
               Voice
             </Text>
           </Pressable>
@@ -230,6 +234,26 @@ export default function ChatScreen() {
   const [isRecording, setIsRecording] = useState(false);
   const inputRef = useRef<TextInput>(null);
   const socketRef = useRef<Socket | null>(null);
+  const hasMarkedSeenRef = useRef(false);
+
+  // Mark received messages as seen via REST API — reliable regardless of socket state
+  const markMessagesSeenViaApi = useCallback(async (msgs: Message[]) => {
+    if (!user || !token) return;
+    const unseenIds = msgs
+      .filter((m) => String(m.sender) === String(userId) && String(m.receiver) === String(user.id) && !m.isSeen)
+      .map((m) => m.id);
+    if (unseenIds.length === 0) return;
+    try {
+      await fetch(`${apiBase}/messages/mark-seen`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ messageIds: unseenIds, viewerId: String(user.id) }),
+      });
+      // Optimistically update local state
+      const idSet = new Set(unseenIds);
+      setMessages((prev) => prev.map((m) => (idSet.has(m.id) ? { ...m, isSeen: true } : m)));
+    } catch {}
+  }, [apiBase, user, token, userId]);
 
   const fetchMessages = useCallback(async () => {
     if (!user || !token) return;
@@ -240,18 +264,20 @@ export default function ChatScreen() {
       );
       if (!res.ok) return;
       const data: Message[] = await res.json();
-      setMessages(data.reverse());
+      const reversed = data.reverse();
+      setMessages(reversed);
+      // Mark all received messages as seen immediately after load
+      hasMarkedSeenRef.current = false;
+      await markMessagesSeenViaApi(reversed);
+      hasMarkedSeenRef.current = true;
     } catch {}
-  }, [apiBase, user, token, userId]);
+  }, [apiBase, user, token, userId, markMessagesSeenViaApi]);
 
-  // Mark this chat as active so the global listener won't fire notifications for it
   useEffect(() => {
     if (!userId) return;
     setActiveChatId(String(userId));
     clearUnread(String(userId));
-    return () => {
-      setActiveChatId(null);
-    };
+    return () => { setActiveChatId(null); };
   }, [userId, setActiveChatId, clearUnread]);
 
   useEffect(() => {
@@ -277,11 +303,9 @@ export default function ChatScreen() {
       socket.emit("join", String(user.id));
     });
 
-    socket.on("disconnect", () => {
-      setConnected(false);
-    });
+    socket.on("disconnect", () => { setConnected(false); });
 
-    socket.on("new_message", (msg: Message) => {
+    socket.on("new_message", async (msg: Message) => {
       const isRelevant =
         (String(msg.sender) === String(user.id) && String(msg.receiver) === String(userId)) ||
         (String(msg.sender) === String(userId) && String(msg.receiver) === String(user.id));
@@ -292,36 +316,30 @@ export default function ChatScreen() {
         return [msg, ...prev];
       });
 
-      // If the incoming message is from the other person, mark it as seen immediately
+      // If the message is from the other person, mark it as seen immediately via REST
       if (String(msg.sender) === String(userId) && String(msg.receiver) === String(user.id)) {
-        socket.emit("mark_seen", { messageIds: [msg.id], viewerId: String(user.id) });
+        try {
+          await fetch(`${apiBase}/messages/mark-seen`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ messageIds: [msg.id], viewerId: String(user.id) }),
+          });
+          setMessages((prev) => prev.map((m) => m.id === msg.id ? { ...m, isSeen: true } : m));
+        } catch {}
       }
     });
 
-    // When the sender receives a seen confirmation, update UI
-    socket.on("messages_seen", ({ ids }: { ids: number[]; viewerId: string }) => {
+    // When the sender sees that the receiver has read their messages, update ticks
+    socket.on("messages_seen", ({ ids }: { ids: number[] }) => {
       const idSet = new Set(ids);
-      setMessages((prev) =>
-        prev.map((m) => (idSet.has(m.id) ? { ...m, isSeen: true } : m))
-      );
+      setMessages((prev) => prev.map((m) => (idSet.has(m.id) ? { ...m, isSeen: true } : m)));
     });
 
     return () => {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [fetchMessages, token, user, userId]);
-
-  // When messages load, mark all unread received messages as seen
-  useEffect(() => {
-    if (!messages.length || !user || !socketRef.current) return;
-    const unseenFromOther = messages
-      .filter((m) => String(m.sender) === String(userId) && String(m.receiver) === String(user.id) && !m.isSeen)
-      .map((m) => m.id);
-    if (unseenFromOther.length > 0 && socketRef.current?.connected) {
-      socketRef.current.emit("mark_seen", { messageIds: unseenFromOther, viewerId: String(user.id) });
-    }
-  }, [messages, user, userId]);
+  }, [fetchMessages, token, user, userId, apiBase]);
 
   const sendText = async () => {
     if (!text.trim() || !user) return;
@@ -358,11 +376,9 @@ export default function ChatScreen() {
         headers: { Authorization: `Bearer ${token}` },
         body: formData,
       });
-      if (!uploadRes.ok) {
-        const errText = await uploadRes.text();
-        throw new Error(errText || "Upload failed");
-      }
-      const { url, fileName: uploadedFileName } = await uploadRes.json();
+      if (!uploadRes.ok) throw new Error("Upload failed");
+      const { url, fileName: serverFileName } = await uploadRes.json();
+      const resolvedFileName = serverFileName || name || null;
       await fetch(`${apiBase}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -371,7 +387,7 @@ export default function ChatScreen() {
           receiver: userId,
           message: url,
           type: fileType,
-          fileName: uploadedFileName ?? name,
+          fileName: resolvedFileName,
         }),
       });
     } catch {
@@ -415,9 +431,7 @@ export default function ChatScreen() {
         return;
       }
       await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
-      const { recording } = await Audio.Recording.createAsync(
-        Audio.RecordingOptionsPresets.HIGH_QUALITY
-      );
+      const { recording } = await Audio.Recording.createAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
       setRecording(recording);
       setIsRecording(true);
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -438,14 +452,9 @@ export default function ChatScreen() {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         const ext = uri.split(".").pop()?.toLowerCase() ?? "m4a";
         const mimeMap: Record<string, string> = {
-          m4a: "audio/m4a",
-          aac: "audio/aac",
-          caf: "audio/x-caf",
-          wav: "audio/wav",
-          mp4: "audio/mp4",
+          m4a: "audio/m4a", aac: "audio/aac", caf: "audio/x-caf", wav: "audio/wav", mp4: "audio/mp4",
         };
-        const mimeType = mimeMap[ext] ?? "audio/m4a";
-        await uploadAndSend(uri, "voice", `voice.${ext}`, mimeType);
+        await uploadAndSend(uri, "voice", `voice.${ext}`, mimeMap[ext] ?? "audio/m4a");
       }
     } catch {
       setRecording(null);
@@ -457,10 +466,7 @@ export default function ChatScreen() {
 
   return (
     <View style={styles.container}>
-      <LinearGradient
-        colors={[SEA.navy, SEA.navyMid]}
-        style={[styles.header, { paddingTop: insets.top + 10 }]}
-      >
+      <LinearGradient colors={[SEA.navy, SEA.navyMid]} style={[styles.header, { paddingTop: insets.top + 10 }]}>
         <View style={styles.headerRow}>
           <Pressable onPress={() => router.back()} style={styles.backBtn}>
             <Feather name="arrow-left" size={22} color={SEA.white} />
@@ -478,11 +484,7 @@ export default function ChatScreen() {
         </View>
       </LinearGradient>
 
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior="padding"
-        keyboardVerticalOffset={0}
-      >
+      <KeyboardAvoidingView style={styles.flex} behavior="padding" keyboardVerticalOffset={0}>
         <FlatList
           data={messages}
           keyExtractor={(item) => item.id.toString()}
@@ -510,7 +512,6 @@ export default function ChatScreen() {
           <Pressable onPress={pickDocument} style={styles.actionBtn} hitSlop={8}>
             <Feather name="paperclip" size={22} color={SEA.navyLight} />
           </Pressable>
-
           <View style={styles.textInputWrap}>
             <TextInput
               ref={inputRef}
@@ -523,7 +524,6 @@ export default function ChatScreen() {
               maxLength={2000}
             />
           </View>
-
           {text.trim().length > 0 ? (
             <Pressable
               onPress={sendText}
@@ -561,20 +561,12 @@ const styles = StyleSheet.create({
   header: { paddingHorizontal: 16, paddingBottom: 14 },
   headerRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   backBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: "rgba(255,255,255,0.15)",
-    alignItems: "center",
-    justifyContent: "center",
+    width: 36, height: 36, borderRadius: 18,
+    backgroundColor: "rgba(255,255,255,0.15)", alignItems: "center", justifyContent: "center",
   },
   headerAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "rgba(255,255,255,0.25)",
-    alignItems: "center",
-    justifyContent: "center",
+    width: 40, height: 40, borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.25)", alignItems: "center", justifyContent: "center",
   },
   headerAvatarText: { fontFamily: "Inter_700Bold", fontSize: 15, color: SEA.white },
   headerInfo: { flex: 1 },
@@ -589,17 +581,12 @@ const styles = StyleSheet.create({
   bubbleRow: { flexDirection: "row", marginVertical: 3, alignItems: "flex-end" },
   bubbleRowMine: { justifyContent: "flex-end" },
   bubble: {
-    maxWidth: "75%",
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
-    elevation: 2,
+    maxWidth: "75%", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10,
+    shadowColor: "#000", shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06, shadowRadius: 4, elevation: 2,
   },
   bubbleMedia: { paddingHorizontal: 8, paddingVertical: 8 },
+  pdfBubble: { paddingVertical: 12, minWidth: 200 },
   bubbleMine: { backgroundColor: SEA.navyMid, borderBottomRightRadius: 4 },
   bubbleTheirs: { backgroundColor: SEA.white, borderBottomLeftRadius: 4 },
   bubbleText: { fontFamily: "Inter_400Regular", fontSize: 15, lineHeight: 22 },
@@ -610,64 +597,36 @@ const styles = StyleSheet.create({
   bubbleTimeMine: { color: "rgba(255,255,255,0.6)" },
   bubbleTimeTheirs: { color: SEA.textLight },
   msgImage: { width: 200, height: 200, borderRadius: 12 },
-  pdfRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  pdfLabel: { fontFamily: "Inter_600SemiBold", fontSize: 14 },
-  pdfSub: { fontFamily: "Inter_400Regular", fontSize: 12 },
-  voiceRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  playBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
+  pdfRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 4 },
+  pdfIconWrap: {
+    width: 40, height: 40, borderRadius: 10,
+    alignItems: "center", justifyContent: "center", flexShrink: 0,
   },
+  pdfTextCol: { flex: 1, minWidth: 0 },
+  pdfLabel: { fontFamily: "Inter_600SemiBold", fontSize: 13, lineHeight: 18 },
+  pdfSub: { fontFamily: "Inter_400Regular", fontSize: 11, marginTop: 2 },
+  voiceRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  playBtn: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
   waveform: { flexDirection: "row", alignItems: "center", gap: 3, flex: 1 },
   bar: { width: 3, borderRadius: 2, backgroundColor: SEA.navyLight },
   voiceLabel: { fontFamily: "Inter_400Regular", fontSize: 12 },
   inputBar: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    backgroundColor: SEA.white,
-    borderTopWidth: 1,
-    borderTopColor: SEA.border,
-    gap: 8,
+    flexDirection: "row", alignItems: "flex-end",
+    paddingHorizontal: 12, paddingTop: 10,
+    backgroundColor: SEA.white, borderTopWidth: 1, borderTopColor: SEA.border, gap: 8,
   },
   actionBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: SEA.inputBg,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 2,
+    width: 38, height: 38, borderRadius: 19, backgroundColor: SEA.inputBg,
+    alignItems: "center", justifyContent: "center", marginBottom: 2,
   },
   textInputWrap: {
-    flex: 1,
-    backgroundColor: SEA.inputBg,
-    borderRadius: 20,
-    paddingHorizontal: 14,
-    paddingVertical: Platform.OS === "ios" ? 10 : 6,
-    borderWidth: 1,
-    borderColor: SEA.border,
-    maxHeight: 120,
-    justifyContent: "center",
+    flex: 1, backgroundColor: SEA.inputBg, borderRadius: 20,
+    paddingHorizontal: 14, paddingVertical: Platform.OS === "ios" ? 10 : 6,
+    borderWidth: 1, borderColor: SEA.border, maxHeight: 120, justifyContent: "center",
   },
-  textInput: {
-    fontFamily: "Inter_400Regular",
-    fontSize: 15,
-    color: SEA.textPrimary,
-    maxHeight: 100,
-    padding: 0,
-  },
+  textInput: { fontFamily: "Inter_400Regular", fontSize: 15, color: SEA.textPrimary, maxHeight: 100, padding: 0 },
   sendBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: SEA.navyMid,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 2,
+    width: 42, height: 42, borderRadius: 21, backgroundColor: SEA.navyMid,
+    alignItems: "center", justifyContent: "center", marginBottom: 2,
   },
 });

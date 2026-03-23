@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { messagesTable, usersTable } from "@workspace/db/schema";
-import { and, or, eq, asc } from "drizzle-orm";
+import { and, or, eq, asc, inArray } from "drizzle-orm";
 import { getSocket } from "../socket";
 
 const router = Router();
@@ -12,6 +12,23 @@ function maskSensitiveData(text: string): string {
   return text
     .replace(phoneRegex, "[Number Hidden by SEA]")
     .replace(emailRegex, "[Email Hidden by SEA]");
+}
+
+async function sendExpoPush(pushToken: string, title: string, body: string, data: Record<string, unknown>) {
+  if (!pushToken || !pushToken.startsWith("ExponentPushToken[")) return;
+  try {
+    await fetch("https://exp.host/--/api/v2/push/send", {
+      method: "POST",
+      headers: {
+        "Accept": "application/json",
+        "Accept-Encoding": "gzip, deflate",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ to: pushToken, title, body, data, sound: "default", priority: "high" }),
+    });
+  } catch (err) {
+    console.error("Push send error:", err);
+  }
 }
 
 router.get("/", async (req, res) => {
@@ -52,21 +69,26 @@ router.post("/", async (req, res) => {
         receiver,
         message: finalMessage,
         type,
-        fileName: fileName ?? null,
+        fileName: fileName || null,
         isSeen: false,
       })
       .returning();
     const newMsg = inserted[0];
 
-    // Look up sender's display name for notifications
-    let senderName = "Someone";
+    // Look up sender name and receiver push token in one query
+    let senderName = "New Message";
+    let receiverPushToken: string | null = null;
     try {
-      const senderUser = await db
-        .select({ displayName: usersTable.displayName })
+      const senderIdNum = parseInt(sender, 10);
+      const receiverIdNum = parseInt(receiver, 10);
+      const users = await db
+        .select({ id: usersTable.id, displayName: usersTable.displayName, pushToken: usersTable.pushToken })
         .from(usersTable)
-        .where(eq(usersTable.id, parseInt(sender, 10)))
-        .limit(1);
-      if (senderUser[0]) senderName = senderUser[0].displayName;
+        .where(inArray(usersTable.id, [senderIdNum, receiverIdNum]));
+      for (const u of users) {
+        if (u.id === senderIdNum) senderName = u.displayName;
+        if (u.id === receiverIdNum) receiverPushToken = u.pushToken ?? null;
+      }
     } catch {}
 
     const io = getSocket();
@@ -76,10 +98,60 @@ router.post("/", async (req, res) => {
       io.to(`user:${receiver}`).emit("new_message", payload);
     }
 
+    // Send Expo push notification to receiver (works even when app is killed)
+    if (receiverPushToken) {
+      let pushBody = "";
+      if (type === "text") pushBody = finalMessage.length > 100 ? finalMessage.slice(0, 100) + "…" : finalMessage;
+      else if (type === "image") pushBody = "📷 Sent a photo";
+      else if (type === "pdf") pushBody = `📄 ${fileName || "Sent a document"}`;
+      else if (type === "voice") pushBody = "🎤 Sent a voice note";
+      await sendExpoPush(receiverPushToken, senderName, pushBody, { userId: sender, userName: senderName });
+    }
+
     return res.status(201).json(newMsg);
   } catch (err) {
     console.error("Send message error:", err);
     return res.status(500).json({ error: "Failed to send message" });
+  }
+});
+
+// Batch mark messages as seen — called by the receiver via REST (more reliable than socket alone)
+router.post("/mark-seen", async (req, res) => {
+  try {
+    const { messageIds, viewerId } = req.body as { messageIds: number[]; viewerId: string };
+    if (!Array.isArray(messageIds) || messageIds.length === 0 || !viewerId) {
+      return res.status(400).json({ error: "messageIds and viewerId required" });
+    }
+
+    const updated = await db
+      .update(messagesTable)
+      .set({ isSeen: true })
+      .where(
+        and(
+          inArray(messagesTable.id, messageIds),
+          eq(messagesTable.receiver, viewerId),
+          eq(messagesTable.isSeen, false)
+        )
+      )
+      .returning({ id: messagesTable.id, sender: messagesTable.sender, receiver: messagesTable.receiver });
+
+    if (updated.length === 0) return res.json({ updated: 0 });
+
+    // Group by sender and notify each via socket
+    const bySender: Record<string, number[]> = {};
+    for (const msg of updated) {
+      if (!bySender[msg.sender]) bySender[msg.sender] = [];
+      bySender[msg.sender].push(msg.id);
+    }
+    const io = getSocket();
+    for (const [sender, ids] of Object.entries(bySender)) {
+      io?.to(`user:${sender}`).emit("messages_seen", { ids, viewerId });
+    }
+
+    return res.json({ updated: updated.length });
+  } catch (err) {
+    console.error("Mark seen error:", err);
+    return res.status(500).json({ error: "Failed to mark messages as seen" });
   }
 });
 
@@ -99,7 +171,7 @@ router.patch("/:id/seen", async (req, res) => {
     const msg = updated[0];
     const io = getSocket();
     if (io) {
-      io.to(`user:${msg.sender}`).emit("message_seen", { id: msg.id, sender: msg.sender, receiver: msg.receiver });
+      io.to(`user:${msg.sender}`).emit("messages_seen", { ids: [msg.id], viewerId: msg.receiver });
     }
 
     return res.json(msg);
