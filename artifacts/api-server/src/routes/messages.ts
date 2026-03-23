@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { messagesTable } from "@workspace/db/schema";
+import { messagesTable, usersTable } from "@workspace/db/schema";
 import { and, or, eq, asc } from "drizzle-orm";
 import { getSocket } from "../socket";
 
@@ -39,27 +39,73 @@ router.get("/", async (req, res) => {
 
 router.post("/", async (req, res) => {
   try {
-    const { sender, receiver, message, type } = req.body;
+    const { sender, receiver, message, type, fileName } = req.body;
     if (!sender || !receiver || !message || !type) {
       return res.status(400).json({ error: "All fields required" });
     }
     const finalMessage = type === "text" ? maskSensitiveData(message) : message;
+
     const inserted = await db
       .insert(messagesTable)
-      .values({ sender, receiver, message: finalMessage, type })
+      .values({
+        sender,
+        receiver,
+        message: finalMessage,
+        type,
+        fileName: fileName ?? null,
+        isSeen: false,
+      })
       .returning();
     const newMsg = inserted[0];
 
+    // Look up sender's display name for notifications
+    let senderName = "Someone";
+    try {
+      const senderUser = await db
+        .select({ displayName: usersTable.displayName })
+        .from(usersTable)
+        .where(eq(usersTable.id, parseInt(sender, 10)))
+        .limit(1);
+      if (senderUser[0]) senderName = senderUser[0].displayName;
+    } catch {}
+
     const io = getSocket();
     if (io) {
-      io.to(`user:${sender}`).emit("new_message", newMsg);
-      io.to(`user:${receiver}`).emit("new_message", newMsg);
+      const payload = { ...newMsg, senderName };
+      io.to(`user:${sender}`).emit("new_message", payload);
+      io.to(`user:${receiver}`).emit("new_message", payload);
     }
 
     return res.status(201).json(newMsg);
   } catch (err) {
     console.error("Send message error:", err);
     return res.status(500).json({ error: "Failed to send message" });
+  }
+});
+
+router.patch("/:id/seen", async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) return res.status(400).json({ error: "Invalid message id" });
+
+    const updated = await db
+      .update(messagesTable)
+      .set({ isSeen: true })
+      .where(eq(messagesTable.id, id))
+      .returning();
+
+    if (!updated[0]) return res.status(404).json({ error: "Message not found" });
+
+    const msg = updated[0];
+    const io = getSocket();
+    if (io) {
+      io.to(`user:${msg.sender}`).emit("message_seen", { id: msg.id, sender: msg.sender, receiver: msg.receiver });
+    }
+
+    return res.json(msg);
+  } catch (err) {
+    console.error("Mark seen error:", err);
+    return res.status(500).json({ error: "Failed to mark message as seen" });
   }
 });
 

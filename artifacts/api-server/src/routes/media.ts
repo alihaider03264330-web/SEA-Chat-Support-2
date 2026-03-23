@@ -38,7 +38,8 @@ router.post("/upload", upload.single("file"), (req, res) => {
   }
   const type = req.body.type as string;
   const url = `/api/media/files/${req.file.filename}`;
-  return res.json({ url, type });
+  const fileName = req.file.originalname;
+  return res.json({ url, type, fileName });
 });
 
 router.get("/files/:filename", (req, res) => {

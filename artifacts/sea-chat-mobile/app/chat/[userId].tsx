@@ -1,7 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import { Audio } from "expo-av";
 import * as DocumentPicker from "expo-document-picker";
-import { fetch as expoFetch } from "expo/fetch";
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
@@ -34,6 +33,8 @@ interface Message {
   receiver: string;
   message: string;
   type: "text" | "image" | "pdf" | "voice";
+  fileName: string | null;
+  isSeen: boolean;
   timestamp: string;
 }
 
@@ -51,10 +52,32 @@ function formatTime(ts: string) {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+function SeenTick({ isSeen, isMine }: { isSeen: boolean; isMine: boolean }) {
+  if (!isMine) return null;
+  return (
+    <View style={tickStyles.wrap}>
+      {isSeen ? (
+        <View style={tickStyles.doubleWrap}>
+          <Feather name="check" size={11} color="#4FC3F7" style={tickStyles.tick1} />
+          <Feather name="check" size={11} color="#4FC3F7" style={tickStyles.tick2} />
+        </View>
+      ) : (
+        <Feather name="check" size={11} color="rgba(255,255,255,0.55)" />
+      )}
+    </View>
+  );
+}
+
+const tickStyles = StyleSheet.create({
+  wrap: { flexDirection: "row", alignItems: "center", marginLeft: 3, alignSelf: "flex-end" },
+  doubleWrap: { flexDirection: "row", alignItems: "center" },
+  tick1: { marginRight: -6 },
+  tick2: {},
+});
+
 function MessageBubble({
   msg,
   isMine,
-  apiBase,
 }: {
   msg: Message;
   isMine: boolean;
@@ -104,17 +127,23 @@ function MessageBubble({
           <Text style={[styles.bubbleText, isMine ? styles.bubbleTextMine : styles.bubbleTextTheirs]}>
             {msg.message}
           </Text>
-          <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
-            {formatTime(msg.timestamp)}
-          </Text>
+          <View style={styles.timeTick}>
+            <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
+              {formatTime(msg.timestamp)}
+            </Text>
+            <SeenTick isSeen={msg.isSeen} isMine={isMine} />
+          </View>
         </View>
       )}
       {msg.type === "image" && (
         <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia]}>
           <Image source={{ uri: mediaUrl }} style={styles.msgImage} contentFit="cover" />
-          <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, { marginTop: 4 }]}>
-            {formatTime(msg.timestamp)}
-          </Text>
+          <View style={styles.timeTick}>
+            <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, { marginTop: 4 }]}>
+              {formatTime(msg.timestamp)}
+            </Text>
+            <SeenTick isSeen={msg.isSeen} isMine={isMine} />
+          </View>
         </View>
       )}
       {msg.type === "pdf" && (
@@ -125,15 +154,18 @@ function MessageBubble({
               ? mediaUrl
               : `https://${process.env.EXPO_PUBLIC_DOMAIN}${mediaUrl}`;
             Linking.openURL(fullUrl).catch(() =>
-              Alert.alert("Cannot open", "Unable to open PDF. Try a different viewer.")
+              Alert.alert("Cannot open", "Unable to open document. Try a different viewer.")
             );
           }}
         >
           <View style={styles.pdfRow}>
             <Feather name="file-text" size={28} color={isMine ? SEA.white : SEA.navyMid} />
             <View style={{ flex: 1 }}>
-              <Text style={[styles.pdfLabel, isMine ? { color: SEA.white } : { color: SEA.textPrimary }]}>
-                PDF Document
+              <Text
+                style={[styles.pdfLabel, isMine ? { color: SEA.white } : { color: SEA.textPrimary }]}
+                numberOfLines={2}
+              >
+                {msg.fileName ?? "Document"}
               </Text>
               <Text style={[styles.pdfSub, isMine ? { color: "rgba(255,255,255,0.7)" } : { color: SEA.textSecondary }]}>
                 Tap to open
@@ -141,9 +173,12 @@ function MessageBubble({
             </View>
             <Feather name="external-link" size={16} color={isMine ? "rgba(255,255,255,0.7)" : SEA.textSecondary} />
           </View>
-          <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
-            {formatTime(msg.timestamp)}
-          </Text>
+          <View style={styles.timeTick}>
+            <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
+              {formatTime(msg.timestamp)}
+            </Text>
+            <SeenTick isSeen={msg.isSeen} isMine={isMine} />
+          </View>
         </Pressable>
       )}
       {msg.type === "voice" && (
@@ -170,9 +205,12 @@ function MessageBubble({
               Voice
             </Text>
           </Pressable>
-          <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
-            {formatTime(msg.timestamp)}
-          </Text>
+          <View style={styles.timeTick}>
+            <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
+              {formatTime(msg.timestamp)}
+            </Text>
+            <SeenTick isSeen={msg.isSeen} isMine={isMine} />
+          </View>
         </View>
       )}
     </View>
@@ -247,12 +285,25 @@ export default function ChatScreen() {
       const isRelevant =
         (String(msg.sender) === String(user.id) && String(msg.receiver) === String(userId)) ||
         (String(msg.sender) === String(userId) && String(msg.receiver) === String(user.id));
-      if (isRelevant) {
-        setMessages((prev) => {
-          if (prev.some((m) => m.id === msg.id)) return prev;
-          return [msg, ...prev];
-        });
+      if (!isRelevant) return;
+
+      setMessages((prev) => {
+        if (prev.some((m) => m.id === msg.id)) return prev;
+        return [msg, ...prev];
+      });
+
+      // If the incoming message is from the other person, mark it as seen immediately
+      if (String(msg.sender) === String(userId) && String(msg.receiver) === String(user.id)) {
+        socket.emit("mark_seen", { messageIds: [msg.id], viewerId: String(user.id) });
       }
+    });
+
+    // When the sender receives a seen confirmation, update UI
+    socket.on("messages_seen", ({ ids }: { ids: number[]; viewerId: string }) => {
+      const idSet = new Set(ids);
+      setMessages((prev) =>
+        prev.map((m) => (idSet.has(m.id) ? { ...m, isSeen: true } : m))
+      );
     });
 
     return () => {
@@ -260,6 +311,17 @@ export default function ChatScreen() {
       socketRef.current = null;
     };
   }, [fetchMessages, token, user, userId]);
+
+  // When messages load, mark all unread received messages as seen
+  useEffect(() => {
+    if (!messages.length || !user || !socketRef.current) return;
+    const unseenFromOther = messages
+      .filter((m) => String(m.sender) === String(userId) && String(m.receiver) === String(user.id) && !m.isSeen)
+      .map((m) => m.id);
+    if (unseenFromOther.length > 0 && socketRef.current?.connected) {
+      socketRef.current.emit("mark_seen", { messageIds: unseenFromOther, viewerId: String(user.id) });
+    }
+  }, [messages, user, userId]);
 
   const sendText = async () => {
     if (!text.trim() || !user) return;
@@ -279,7 +341,12 @@ export default function ChatScreen() {
     }
   };
 
-  const uploadAndSend = async (uri: string, fileType: "image" | "pdf" | "voice", name: string, mimeType: string) => {
+  const uploadAndSend = async (
+    uri: string,
+    fileType: "image" | "pdf" | "voice",
+    name: string,
+    mimeType: string
+  ) => {
     if (!user) return;
     setSending(true);
     try {
@@ -295,13 +362,19 @@ export default function ChatScreen() {
         const errText = await uploadRes.text();
         throw new Error(errText || "Upload failed");
       }
-      const { url } = await uploadRes.json();
+      const { url, fileName: uploadedFileName } = await uploadRes.json();
       await fetch(`${apiBase}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ sender: String(user.id), receiver: userId, message: url, type: fileType }),
+        body: JSON.stringify({
+          sender: String(user.id),
+          receiver: userId,
+          message: url,
+          type: fileType,
+          fileName: uploadedFileName ?? name,
+        }),
       });
-    } catch (e) {
+    } catch {
       Alert.alert("Upload failed", "Could not send file. Please try again.");
     } finally {
       setSending(false);
@@ -326,11 +399,11 @@ export default function ChatScreen() {
   };
 
   const pickDocument = async () => {
-    const result = await DocumentPicker.getDocumentAsync({ type: "application/pdf" });
+    const result = await DocumentPicker.getDocumentAsync({ type: "*/*" });
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      await uploadAndSend(asset.uri, "pdf", asset.name, "application/pdf");
+      await uploadAndSend(asset.uri, "pdf", asset.name, asset.mimeType ?? "application/octet-stream");
     }
   };
 
@@ -532,7 +605,8 @@ const styles = StyleSheet.create({
   bubbleText: { fontFamily: "Inter_400Regular", fontSize: 15, lineHeight: 22 },
   bubbleTextMine: { color: SEA.white },
   bubbleTextTheirs: { color: SEA.textPrimary },
-  bubbleTime: { fontFamily: "Inter_400Regular", fontSize: 11, marginTop: 4, alignSelf: "flex-end" },
+  timeTick: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", marginTop: 4 },
+  bubbleTime: { fontFamily: "Inter_400Regular", fontSize: 11 },
   bubbleTimeMine: { color: "rgba(255,255,255,0.6)" },
   bubbleTimeTheirs: { color: SEA.textLight },
   msgImage: { width: 200, height: 200, borderRadius: 12 },

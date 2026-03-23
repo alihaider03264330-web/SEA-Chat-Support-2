@@ -74,7 +74,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     return () => sub.remove();
   }, []);
 
-  // Request notification permissions
+  // Request notification permissions and create channel
   useEffect(() => {
     (async () => {
       if (Platform.OS === "android") {
@@ -84,11 +84,16 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
           vibrationPattern: [0, 250, 250, 250],
           lightColor: "#1A237E",
           sound: "default",
+          enableVibrate: true,
+          showBadge: true,
         });
       }
-      const { status } = await Notifications.requestPermissionsAsync();
-      if (status !== "granted") {
-        console.log("Notification permission not granted");
+      const { status: existingStatus } = await Notifications.getPermissionsAsync();
+      if (existingStatus !== "granted") {
+        const { status } = await Notifications.requestPermissionsAsync();
+        if (status !== "granted") {
+          console.log("Notification permission not granted");
+        }
       }
     })();
   }, []);
@@ -143,6 +148,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       message: string;
       type: string;
       timestamp: string;
+      senderName?: string;
     }) => {
       const isForMe = String(msg.receiver) === String(user.id);
       if (!isForMe) return;
@@ -150,27 +156,25 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       const senderId = String(msg.sender);
       const isCurrentlyViewing = activeChatIdRef.current === senderId;
 
-      // Increment unread count for this sender
       if (!isCurrentlyViewing) {
         setUnreadCounts((prev) => {
           const next = { ...prev, [senderId]: (prev[senderId] ?? 0) + 1 };
           return next;
         });
-      }
 
-      // Show local notification if not currently in that chat
-      if (!isCurrentlyViewing) {
         let body = "";
-        if (msg.type === "text") body = msg.message;
+        if (msg.type === "text") body = msg.message.length > 80 ? msg.message.slice(0, 80) + "…" : msg.message;
         else if (msg.type === "image") body = "📷 Sent a photo";
-        else if (msg.type === "pdf") body = "📄 Sent a PDF";
+        else if (msg.type === "pdf") body = "📄 Sent a document";
         else if (msg.type === "voice") body = "🎤 Sent a voice note";
+
+        const title = msg.senderName ? `${msg.senderName}` : "New Message";
 
         await Notifications.scheduleNotificationAsync({
           content: {
-            title: "New Message",
+            title,
             body,
-            data: { userId: senderId, userName: "" },
+            data: { userId: senderId, userName: msg.senderName ?? "" },
             sound: "default",
             ...(Platform.OS === "android" && { channelId: "messages" }),
           },
