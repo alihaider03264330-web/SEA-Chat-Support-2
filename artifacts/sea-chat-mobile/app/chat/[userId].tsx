@@ -116,7 +116,15 @@ function MessageBubble({
     ? msg.message
     : `https://${process.env.EXPO_PUBLIC_DOMAIN}${msg.message}`;
 
-  const displayFileName = msg.fileName && msg.fileName.trim() ? msg.fileName.trim() : "Document";
+  // Show the original filename. If it's a raw timestamp-based name (e.g. "1731234567890.pdf"
+  // stored before the filename fix), fall back to a clean label with the file extension.
+  const rawFileName = msg.fileName && msg.fileName.trim() ? msg.fileName.trim() : "";
+  const isTimestampName = /^\d{10,13}\.\w+$/.test(rawFileName);
+  const displayFileName = rawFileName && !isTimestampName
+    ? rawFileName
+    : rawFileName
+      ? `Attachment${rawFileName.includes(".") ? rawFileName.slice(rawFileName.lastIndexOf(".")) : ""}`
+      : "Attachment";
 
   return (
     <View style={[styles.bubbleRow, isMine && styles.bubbleRowMine]}>
@@ -236,23 +244,35 @@ export default function ChatScreen() {
   const socketRef = useRef<Socket | null>(null);
   const hasMarkedSeenRef = useRef(false);
 
-  // Mark received messages as seen via REST API — reliable regardless of socket state
+  // Mark received messages as seen via REST + socket (dual-path for maximum reliability)
   const markMessagesSeenViaApi = useCallback(async (msgs: Message[]) => {
     if (!user || !token) return;
     const unseenIds = msgs
       .filter((m) => String(m.sender) === String(userId) && String(m.receiver) === String(user.id) && !m.isSeen)
       .map((m) => m.id);
     if (unseenIds.length === 0) return;
+
+    const viewerId = String(user.id);
+
+    // Path 1: REST API — persists to DB and emits messages_seen to sender via server socket
     try {
       await fetch(`${apiBase}/messages/mark-seen`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ messageIds: unseenIds, viewerId: String(user.id) }),
+        body: JSON.stringify({ messageIds: unseenIds, viewerId }),
       });
-      // Optimistically update local state
-      const idSet = new Set(unseenIds);
-      setMessages((prev) => prev.map((m) => (idSet.has(m.id) ? { ...m, isSeen: true } : m)));
-    } catch {}
+    } catch (err) {
+      console.warn("mark-seen REST failed:", err);
+    }
+
+    // Path 2: Socket — direct fast-path to notify sender immediately
+    if (socketRef.current?.connected) {
+      socketRef.current.emit("mark_seen", { messageIds: unseenIds, viewerId });
+    }
+
+    // Optimistically update local state so the receiver's UI reflects the read state
+    const idSet = new Set(unseenIds);
+    setMessages((prev) => prev.map((m) => (idSet.has(m.id) ? { ...m, isSeen: true } : m)));
   }, [apiBase, user, token, userId]);
 
   const fetchMessages = useCallback(async () => {
@@ -316,16 +336,20 @@ export default function ChatScreen() {
         return [msg, ...prev];
       });
 
-      // If the message is from the other person, mark it as seen immediately via REST
+      // If the message is from the other person, mark it as seen immediately (dual-path)
       if (String(msg.sender) === String(userId) && String(msg.receiver) === String(user.id)) {
-        try {
-          await fetch(`${apiBase}/messages/mark-seen`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ messageIds: [msg.id], viewerId: String(user.id) }),
-          });
-          setMessages((prev) => prev.map((m) => m.id === msg.id ? { ...m, isSeen: true } : m));
-        } catch {}
+        const viewerId = String(user.id);
+        // Path 1: REST (persists to DB + notifies sender via server socket)
+        fetch(`${apiBase}/messages/mark-seen`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ messageIds: [msg.id], viewerId }),
+        }).catch((err) => console.warn("inline mark-seen REST failed:", err));
+        // Path 2: Socket (faster direct notification to sender)
+        if (socket.connected) {
+          socket.emit("mark_seen", { messageIds: [msg.id], viewerId });
+        }
+        setMessages((prev) => prev.map((m) => m.id === msg.id ? { ...m, isSeen: true } : m));
       }
     });
 
@@ -378,7 +402,9 @@ export default function ChatScreen() {
       });
       if (!uploadRes.ok) throw new Error("Upload failed");
       const { url, fileName: serverFileName } = await uploadRes.json();
-      const resolvedFileName = serverFileName || name || null;
+      // Prefer the client-supplied name (always the original filename from the picker).
+      // Fallback to what the server echoes back in case the client name is missing.
+      const resolvedFileName = name || serverFileName || null;
       await fetch(`${apiBase}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
