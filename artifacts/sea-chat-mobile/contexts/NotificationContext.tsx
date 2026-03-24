@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import React, {
@@ -15,15 +16,21 @@ import { io, type Socket } from "socket.io-client";
 import { InAppBanner, type BannerMessage } from "@/components/InAppBanner";
 import { useAuth } from "@/contexts/AuthContext";
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-});
+// expo-notifications no longer works inside Expo Go — skip all push/system
+// notification calls when running there. In-app banners via socket still work.
+const IS_EXPO_GO = Constants.appOwnership === "expo";
+
+if (!IS_EXPO_GO) {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowAlert: true,
+      shouldPlaySound: true,
+      shouldSetBadge: true,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    }),
+  });
+}
 
 interface NotificationContextValue {
   unreadCounts: Record<string, number>;
@@ -114,8 +121,9 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   }, [unreadCounts]);
 
   // Request permissions, create Android channel, and register Expo push token
+  // Skipped entirely in Expo Go — expo-notifications is not supported there
   useEffect(() => {
-    if (!user || !token) return;
+    if (IS_EXPO_GO || !user || !token) return;
 
     (async () => {
       if (Platform.OS === "android") {
@@ -155,7 +163,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
 
   // Re-register push token every time the app comes to the foreground
   useEffect(() => {
-    if (!user || !token) return;
+    if (IS_EXPO_GO || !user || !token) return;
 
     const sub = AppState.addEventListener("change", async (next: AppStateStatus) => {
       const prev = appStateRef.current;
@@ -174,8 +182,20 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     return () => sub.remove();
   }, [user, token, apiBase]);
 
-  // Handle tapping a system notification — navigate to the chat
+  // AppState tracking for in-app banner logic (always runs, even in Expo Go)
   useEffect(() => {
+    if (!IS_EXPO_GO) return;
+    const sub = AppState.addEventListener("change", (next: AppStateStatus) => {
+      appStateRef.current = next;
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Handle tapping a system notification — navigate to the chat
+  // Skipped in Expo Go
+  useEffect(() => {
+    if (IS_EXPO_GO) return;
+
     notificationListener.current = Notifications.addNotificationReceivedListener(() => {});
     responseListener.current = Notifications.addNotificationResponseReceivedListener((response) => {
       const data = response.notification.request.content.data as {
@@ -196,6 +216,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   }, []);
 
   // Global socket — manages foreground unread counts + in-app banner
+  // Works in both Expo Go and production builds
   useEffect(() => {
     if (!user || !token) {
       socketRef.current?.disconnect();
@@ -238,7 +259,6 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       const isCurrentlyViewing = activeChatIdRef.current === senderId;
 
       if (!isCurrentlyViewing) {
-        // Always increment unread count
         setUnreadCounts((prev) => ({
           ...prev,
           [senderId]: (prev[senderId] ?? 0) + 1,
@@ -247,7 +267,6 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         const appState = appStateRef.current;
 
         if (appState === "active") {
-          // App is in foreground: show in-app banner
           let body = "";
           if (msg.type === "text")
             body = msg.message.length > 100 ? msg.message.slice(0, 100) + "…" : msg.message;
