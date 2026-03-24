@@ -92,7 +92,7 @@ async function getAndRegisterToken(
   }
   try {
     const tokenData = await Notifications.getExpoPushTokenAsync({
-      projectId: "aa61743a-46c3-4283-8731-e2ea168a19d4",
+      projectId: "c2d09d4f-61b3-4223-b64a-a4d464c36928",
     });
     const expoPushToken = tokenData.data;
     console.log("[Push] Got token:", expoPushToken);
