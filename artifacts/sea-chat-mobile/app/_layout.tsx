@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import React, { useEffect } from "react";
+import { ActivityIndicator, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -48,7 +49,7 @@ export default function RootLayout() {
     }
   }, [fontsLoaded, fontError]);
 
-  if (!fontsLoaded && !fontError) return null;
+  const isReady = fontsLoaded || !!fontError;
 
   return (
     <SafeAreaProvider>
@@ -58,7 +59,13 @@ export default function RootLayout() {
             <KeyboardProvider>
               <AuthProvider>
                 <NotificationProvider>
-                  <RootLayoutNav />
+                  {isReady ? (
+                    <RootLayoutNav />
+                  ) : (
+                    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#1A237E" }}>
+                      <ActivityIndicator color="#ffffff" size="large" />
+                    </View>
+                  )}
                 </NotificationProvider>
               </AuthProvider>
             </KeyboardProvider>
