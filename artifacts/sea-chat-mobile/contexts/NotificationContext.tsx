@@ -9,9 +9,10 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Alert, AppState, AppStateStatus, Platform } from "react-native";
+import { Alert, AppState, AppStateStatus, Platform, View } from "react-native";
 import { io, type Socket } from "socket.io-client";
 
+import { InAppBanner, type BannerMessage } from "@/components/InAppBanner";
 import { useAuth } from "@/contexts/AuthContext";
 
 Notifications.setNotificationHandler({
@@ -85,6 +86,8 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   const { user, token, apiBase } = useAuth();
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [bannerMsg, setBannerMsg] = useState<BannerMessage | null>(null);
+
   const socketRef = useRef<Socket | null>(null);
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
   const activeChatIdRef = useRef<string | null>(null);
@@ -151,7 +154,6 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   }, [user, token, apiBase]);
 
   // Re-register push token every time the app comes to the foreground
-  // This ensures stale/rotated tokens are always updated in the database
   useEffect(() => {
     if (!user || !token) return;
 
@@ -162,7 +164,6 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       if (next === "active" && prev !== "active" && permissionsGrantedRef.current) {
         await getAndRegisterToken(apiBase, user.id, token);
 
-        // Re-join the socket room in case the socket reconnected
         const socket = socketRef.current;
         if (socket?.connected) {
           socket.emit("join", String(user.id));
@@ -173,7 +174,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     return () => sub.remove();
   }, [user, token, apiBase]);
 
-  // Handle tapping a notification — navigate to the chat
+  // Handle tapping a system notification — navigate to the chat
   useEffect(() => {
     notificationListener.current = Notifications.addNotificationReceivedListener(() => {});
     responseListener.current = Notifications.addNotificationResponseReceivedListener((response) => {
@@ -194,7 +195,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     };
   }, []);
 
-  // Global socket — manages foreground unread counts + local notification fallback
+  // Global socket — manages foreground unread counts + in-app banner
   useEffect(() => {
     if (!user || !token) {
       socketRef.current?.disconnect();
@@ -237,40 +238,30 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       const isCurrentlyViewing = activeChatIdRef.current === senderId;
 
       if (!isCurrentlyViewing) {
+        // Always increment unread count
         setUnreadCounts((prev) => ({
           ...prev,
           [senderId]: (prev[senderId] ?? 0) + 1,
         }));
 
-        // Schedule a local notification only when the app is actively in the
-        // foreground but the user is not viewing that specific chat.
-        // Background and killed-app states are handled by the server-side
-        // Expo Push API which delivers via FCM / APNs.
         const appState = appStateRef.current;
+
         if (appState === "active") {
+          // App is in foreground: show in-app banner
           let body = "";
           if (msg.type === "text")
-            body = msg.message.length > 80 ? msg.message.slice(0, 80) + "…" : msg.message;
+            body = msg.message.length > 100 ? msg.message.slice(0, 100) + "…" : msg.message;
           else if (msg.type === "image") body = "📷 Sent a photo";
           else if (msg.type === "pdf") body = `📄 ${msg.fileName || "Sent a document"}`;
           else if (msg.type === "voice") body = "🎤 Sent a voice note";
+          else body = "Sent you a message";
 
-          const title = msg.senderName || "New Message";
-
-          try {
-            await Notifications.scheduleNotificationAsync({
-              content: {
-                title,
-                body,
-                data: { userId: senderId, userName: msg.senderName ?? "" },
-                sound: "default",
-                ...(Platform.OS === "android" && { channelId: "messages" }),
-              },
-              trigger: null,
-            });
-          } catch (err) {
-            console.warn("Failed to schedule local notification:", err);
-          }
+          setBannerMsg({
+            title: msg.senderName || "New Message",
+            body,
+            userId: senderId,
+            userName: msg.senderName ?? "",
+          });
         }
       }
     });
@@ -290,9 +281,24 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     });
   }, []);
 
+  const handleBannerPress = useCallback((userId: string, userName: string) => {
+    clearUnread(userId);
+    router.push({
+      pathname: "/chat/[userId]",
+      params: { userId, userName },
+    });
+  }, [clearUnread]);
+
   return (
     <NotificationContext.Provider value={{ unreadCounts, clearUnread, activeChatId, setActiveChatId }}>
-      {children}
+      <View style={{ flex: 1 }}>
+        {children}
+        <InAppBanner
+          banner={bannerMsg}
+          onPress={handleBannerPress}
+          onDismiss={() => setBannerMsg(null)}
+        />
+      </View>
     </NotificationContext.Provider>
   );
 }
