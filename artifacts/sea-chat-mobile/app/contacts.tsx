@@ -144,24 +144,15 @@ export default function ContactsScreen() {
     router.replace("/");
   };
 
-  const handleAboutSEA = () => {
+  const handleContactAdmin = async () => {
     setMenuVisible(false);
-    Alert.alert(
-      "About SEA",
-      "Spiritual Ethics Academy is an international Online Educational platform that provide all types of education: Formal, Islamic, and digital skills. For more information, visit www.spiritualethicsacademy.com",
-      [{ text: "OK", style: "default" }]
-    );
-  };
-
-  const handleContactSEA = async () => {
-    setMenuVisible(false);
-    const url = "https://wa.me/+923264330790";
+    const url = "https://wa.me/923264330790";
     try {
       const supported = await Linking.canOpenURL(url);
       if (supported) {
         await Linking.openURL(url);
       } else {
-        Alert.alert("WhatsApp not found", "Please install WhatsApp to contact SEA admin.");
+        Alert.alert("WhatsApp not found", "Please install WhatsApp to contact the admin.");
       }
     } catch {
       Alert.alert("Error", "Could not open WhatsApp.");
@@ -270,18 +261,11 @@ export default function ContactsScreen() {
       >
         <Pressable style={styles.modalOverlay} onPress={() => setMenuVisible(false)}>
           <View style={[styles.menuContainer, { top: insets.top + 60 }]}>
-            <TouchableOpacity style={styles.menuItem} onPress={handleAboutSEA} activeOpacity={0.7}>
-              <Feather name="info" size={18} color={SEA.navy} style={styles.menuIcon} />
-              <Text style={styles.menuItemText}>About SEA</Text>
-            </TouchableOpacity>
-
-            <View style={styles.menuDivider} />
-
-            <TouchableOpacity style={styles.menuItem} onPress={handleContactSEA} activeOpacity={0.7}>
+            <TouchableOpacity style={styles.menuItem} onPress={handleContactAdmin} activeOpacity={0.7}>
               <Feather name="message-circle" size={18} color="#25D366" style={styles.menuIcon} />
               <View style={styles.menuItemContent}>
-                <Text style={styles.menuItemText}>Contact SEA</Text>
-                <Text style={styles.menuItemSubtext}>Click here to contact SEA admin</Text>
+                <Text style={styles.menuItemText}>Contact Admin</Text>
+                <Text style={styles.menuItemSubtext}>Chat with admin on WhatsApp</Text>
               </View>
             </TouchableOpacity>
 
@@ -289,7 +273,7 @@ export default function ContactsScreen() {
 
             <TouchableOpacity style={styles.menuItem} onPress={handleLogout} activeOpacity={0.7}>
               <Feather name="log-out" size={18} color="#E53935" style={styles.menuIcon} />
-              <Text style={[styles.menuItemText, styles.menuItemDanger]}>Logout</Text>
+              <Text style={[styles.menuItemText, styles.menuItemDanger]}>Log out</Text>
             </TouchableOpacity>
           </View>
         </Pressable>
