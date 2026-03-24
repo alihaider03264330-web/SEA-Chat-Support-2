@@ -58,9 +58,10 @@
   "dependencies": {
     "engine.io-client": "^6.6.4",
     "expo-av": "^16.0.8",
+    "expo-device": "^8.0.10",
     "expo-document-picker": "^14.0.8",
     "expo-file-system": "^19.0.21",
-    "expo-notifications": "^55.0.13",
+    "expo-notifications": "^0.32.16",
     "socket.io-client": "^4.8.3"
   }
 }

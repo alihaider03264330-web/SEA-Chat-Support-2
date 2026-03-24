@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
+import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import React, {
@@ -21,14 +22,21 @@ import { useAuth } from "@/contexts/AuthContext";
 const IS_EXPO_GO = Constants.appOwnership === "expo";
 
 if (!IS_EXPO_GO) {
+  // When the app is in the FOREGROUND, suppress the system notification alert
+  // because we already show an in-app banner via socket. When the app is in
+  // the background or killed, the OS delivers the alert automatically from
+  // FCM/APNs — this handler is not invoked in those states.
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowAlert: true,
-      shouldPlaySound: true,
-      shouldSetBadge: true,
-      shouldShowBanner: true,
-      shouldShowList: true,
-    }),
+    handleNotification: async () => {
+      const isActive = AppState.currentState === "active";
+      return {
+        shouldShowAlert: !isActive,
+        shouldPlaySound: !isActive,
+        shouldSetBadge: true,
+        shouldShowBanner: !isActive,
+        shouldShowList: true,
+      };
+    },
   });
 }
 
@@ -64,10 +72,12 @@ async function registerPushToken(
       body: JSON.stringify({ userId, pushToken: token }),
     });
     if (!res.ok) {
-      console.warn("Push token registration returned non-OK status:", res.status);
+      console.warn("[Push] Token registration returned non-OK status:", res.status);
+    } else {
+      console.log("[Push] Token registered successfully");
     }
   } catch (err) {
-    console.warn("Push token registration failed:", err);
+    console.warn("[Push] Token registration failed:", err);
   }
 }
 
@@ -76,16 +86,21 @@ async function getAndRegisterToken(
   userId: number,
   authToken: string
 ): Promise<void> {
+  if (!Device.isDevice) {
+    console.warn("[Push] Running on simulator — push notifications are not supported.");
+    return;
+  }
   try {
     const tokenData = await Notifications.getExpoPushTokenAsync({
       projectId: "aa61743a-46c3-4283-8731-e2ea168a19d4",
     });
     const expoPushToken = tokenData.data;
+    console.log("[Push] Got token:", expoPushToken);
     if (expoPushToken) {
       await registerPushToken(apiBase, expoPushToken, userId, authToken);
     }
   } catch (err) {
-    console.warn("Failed to get/register Expo push token:", err);
+    console.warn("[Push] Failed to get/register Expo push token:", err);
   }
 }
 
@@ -120,8 +135,8 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     AsyncStorage.setItem(UNREAD_STORAGE_KEY, JSON.stringify(unreadCounts));
   }, [unreadCounts]);
 
-  // Request permissions, create Android channel, and register Expo push token
-  // Skipped entirely in Expo Go — expo-notifications is not supported there
+  // Request permissions, create Android channel, and register Expo push token.
+  // Skipped entirely in Expo Go — expo-notifications is not supported there.
   useEffect(() => {
     if (IS_EXPO_GO || !user || !token) return;
 
@@ -135,6 +150,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
           sound: "default",
           enableVibrate: true,
           showBadge: true,
+          lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
         });
       }
 
@@ -142,7 +158,14 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       let finalStatus = existingStatus;
 
       if (existingStatus !== "granted") {
-        const { status } = await Notifications.requestPermissionsAsync();
+        const { status } = await Notifications.requestPermissionsAsync({
+          ios: {
+            allowAlert: true,
+            allowBadge: true,
+            allowSound: true,
+            allowCriticalAlerts: false,
+          },
+        });
         finalStatus = status;
       }
 
@@ -161,7 +184,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     })();
   }, [user, token, apiBase]);
 
-  // Re-register push token every time the app comes to the foreground
+  // Re-register push token and rejoin socket room whenever the app returns to foreground.
   useEffect(() => {
     if (IS_EXPO_GO || !user || !token) return;
 
@@ -169,12 +192,16 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       const prev = appStateRef.current;
       appStateRef.current = next;
 
-      if (next === "active" && prev !== "active" && permissionsGrantedRef.current) {
-        await getAndRegisterToken(apiBase, user.id, token);
+      if (next === "active" && prev !== "active") {
+        if (permissionsGrantedRef.current) {
+          await getAndRegisterToken(apiBase, user.id, token);
+        }
 
         const socket = socketRef.current;
         if (socket?.connected) {
           socket.emit("join", String(user.id));
+        } else if (socket && !socket.connected) {
+          socket.connect();
         }
       }
     });
@@ -191,32 +218,41 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     return () => sub.remove();
   }, []);
 
-  // Handle tapping a system notification — navigate to the chat
-  // Skipped in Expo Go
+  // Handle tapping a system notification — navigate to the correct chat.
+  // Skipped in Expo Go.
   useEffect(() => {
     if (IS_EXPO_GO) return;
 
-    notificationListener.current = Notifications.addNotificationReceivedListener(() => {});
+    // Clear badge when app is opened
+    Notifications.setBadgeCountAsync(0).catch(() => {});
+
+    notificationListener.current = Notifications.addNotificationReceivedListener((notification) => {
+      console.log("[Push] Notification received in foreground:", notification.request.identifier);
+    });
+
     responseListener.current = Notifications.addNotificationResponseReceivedListener((response) => {
       const data = response.notification.request.content.data as {
         userId?: string;
         userName?: string;
       };
+      console.log("[Push] Notification tapped, navigating to chat:", data?.userId);
       if (data?.userId) {
+        Notifications.setBadgeCountAsync(0).catch(() => {});
         router.push({
           pathname: "/chat/[userId]",
           params: { userId: data.userId, userName: data.userName ?? "" },
         });
       }
     });
+
     return () => {
       notificationListener.current?.remove();
       responseListener.current?.remove();
     };
   }, []);
 
-  // Global socket — manages foreground unread counts + in-app banner
-  // Works in both Expo Go and production builds
+  // Global socket — manages foreground unread counts + in-app banner.
+  // Works in both Expo Go and production builds.
   useEffect(() => {
     if (!user || !token) {
       socketRef.current?.disconnect();
@@ -264,9 +300,9 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
           [senderId]: (prev[senderId] ?? 0) + 1,
         }));
 
-        const appState = appStateRef.current;
-
-        if (appState === "active") {
+        // Only show in-app banner when app is in the foreground.
+        // Background/killed state is handled by FCM/APNs push notifications.
+        if (appStateRef.current === "active") {
           let body = "";
           if (msg.type === "text")
             body = msg.message.length > 100 ? msg.message.slice(0, 100) + "…" : msg.message;

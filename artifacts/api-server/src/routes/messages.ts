@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { messagesTable, usersTable } from "@workspace/db/schema";
-import { and, or, eq, asc, inArray } from "drizzle-orm";
+import { and, or, eq, asc, inArray, count } from "drizzle-orm";
 import { getSocket } from "../socket";
 
 const router = Router();
@@ -22,7 +22,8 @@ async function sendExpoPush(
   pushToken: string,
   title: string,
   body: string,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  badge = 1
 ): Promise<boolean> {
   if (!pushToken || !pushToken.startsWith("ExponentPushToken[")) return false;
 
@@ -42,6 +43,8 @@ async function sendExpoPush(
         sound: "default",
         priority: "high",
         channelId: "messages",
+        badge,
+        _contentAvailable: true,
       }),
     });
 
@@ -171,12 +174,30 @@ router.post("/", async (req, res) => {
       else if (type === "pdf") pushBody = `📄 ${fileName || "Sent a document"}`;
       else if (type === "voice") pushBody = "🎤 Sent a voice note";
 
+      // Count how many unread messages the receiver has so we can set the badge
+      let badgeCount = 1;
+      try {
+        const unreadResult = await db
+          .select({ total: count() })
+          .from(messagesTable)
+          .where(
+            and(
+              eq(messagesTable.receiver, receiver),
+              eq(messagesTable.isSeen, false)
+            )
+          );
+        badgeCount = unreadResult[0]?.total ?? 1;
+      } catch {
+        badgeCount = 1;
+      }
+
       const tokenToSend = receiverPushToken;
       const success = await sendExpoPush(
         tokenToSend,
         senderName,
         pushBody,
-        { userId: sender, userName: senderName }
+        { userId: sender, userName: senderName },
+        badgeCount
       );
 
       if (!success) {
