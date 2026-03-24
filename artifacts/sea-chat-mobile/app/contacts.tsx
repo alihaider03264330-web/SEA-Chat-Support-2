@@ -5,11 +5,15 @@ import { router } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
+  Linking,
+  Modal,
   Pressable,
   RefreshControl,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -96,6 +100,7 @@ export default function ContactsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [menuVisible, setMenuVisible] = useState(false);
 
   const fetchContacts = useCallback(async () => {
     try {
@@ -133,9 +138,34 @@ export default function ContactsScreen() {
   };
 
   const handleLogout = async () => {
+    setMenuVisible(false);
     await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     await logout();
     router.replace("/");
+  };
+
+  const handleAboutSEA = () => {
+    setMenuVisible(false);
+    Alert.alert(
+      "About SEA",
+      "Spiritual Ethics Academy is an international Online Educational platform that provide all types of education: Formal, Islamic, and digital skills. For more information, visit www.spiritualethicsacademy.com",
+      [{ text: "OK", style: "default" }]
+    );
+  };
+
+  const handleContactSEA = async () => {
+    setMenuVisible(false);
+    const url = "https://wa.me/+923264330790";
+    try {
+      const supported = await Linking.canOpenURL(url);
+      if (supported) {
+        await Linking.openURL(url);
+      } else {
+        Alert.alert("WhatsApp not found", "Please install WhatsApp to contact SEA admin.");
+      }
+    } catch {
+      Alert.alert("Error", "Could not open WhatsApp.");
+    }
   };
 
   const handleContactPress = async (contact: Contact) => {
@@ -171,8 +201,12 @@ export default function ContactsScreen() {
               {user?.displayName ?? user?.username ?? ""}
             </Text>
           </Pressable>
-          <Pressable onPress={handleLogout} style={styles.logoutBtn}>
-            <Feather name="log-out" size={20} color="rgba(255,255,255,0.8)" />
+          <Pressable
+            onPress={() => setMenuVisible(true)}
+            style={styles.menuBtn}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <Feather name="more-vertical" size={22} color="rgba(255,255,255,0.9)" />
           </Pressable>
         </View>
         <Text style={styles.headerTagline}>Secrets Of Success, Wide Open</Text>
@@ -226,6 +260,40 @@ export default function ContactsScreen() {
           />
         )}
       </View>
+
+      {/* Kebab Menu Modal */}
+      <Modal
+        visible={menuVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuVisible(false)}
+      >
+        <Pressable style={styles.modalOverlay} onPress={() => setMenuVisible(false)}>
+          <View style={[styles.menuContainer, { top: insets.top + 60 }]}>
+            <TouchableOpacity style={styles.menuItem} onPress={handleAboutSEA} activeOpacity={0.7}>
+              <Feather name="info" size={18} color={SEA.navy} style={styles.menuIcon} />
+              <Text style={styles.menuItemText}>About SEA</Text>
+            </TouchableOpacity>
+
+            <View style={styles.menuDivider} />
+
+            <TouchableOpacity style={styles.menuItem} onPress={handleContactSEA} activeOpacity={0.7}>
+              <Feather name="message-circle" size={18} color="#25D366" style={styles.menuIcon} />
+              <View style={styles.menuItemContent}>
+                <Text style={styles.menuItemText}>Contact SEA</Text>
+                <Text style={styles.menuItemSubtext}>Click here to contact SEA admin</Text>
+              </View>
+            </TouchableOpacity>
+
+            <View style={styles.menuDivider} />
+
+            <TouchableOpacity style={styles.menuItem} onPress={handleLogout} activeOpacity={0.7}>
+              <Feather name="log-out" size={18} color="#E53935" style={styles.menuIcon} />
+              <Text style={[styles.menuItemText, styles.menuItemDanger]}>Logout</Text>
+            </TouchableOpacity>
+          </View>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -237,7 +305,7 @@ const styles = StyleSheet.create({
   headerTitle: { fontFamily: "Inter_700Bold", fontSize: 26, color: SEA.white },
   headerSubtitle: { fontFamily: "Inter_400Regular", fontSize: 13, color: "rgba(255,255,255,0.75)" },
   headerTagline: { fontFamily: "Inter_400Regular", fontSize: 11, color: "rgba(255,255,255,0.5)", letterSpacing: 0.5 },
-  logoutBtn: {
+  menuBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
@@ -320,5 +388,50 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_600SemiBold",
     fontSize: 11,
     color: SEA.white,
+  },
+  // Modal / Kebab menu styles
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.25)",
+  },
+  menuContainer: {
+    position: "absolute",
+    right: 16,
+    backgroundColor: SEA.white,
+    borderRadius: 14,
+    minWidth: 230,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 16,
+    elevation: 10,
+    overflow: "hidden",
+  },
+  menuItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 18,
+    paddingVertical: 15,
+  },
+  menuItemContent: { flex: 1 },
+  menuIcon: { marginRight: 14 },
+  menuItemText: {
+    fontFamily: "Inter_500Medium",
+    fontSize: 15,
+    color: SEA.textPrimary,
+  },
+  menuItemSubtext: {
+    fontFamily: "Inter_400Regular",
+    fontSize: 12,
+    color: SEA.textSecondary,
+    marginTop: 2,
+  },
+  menuItemDanger: {
+    color: "#E53935",
+  },
+  menuDivider: {
+    height: 1,
+    backgroundColor: SEA.border,
+    marginHorizontal: 16,
   },
 });
