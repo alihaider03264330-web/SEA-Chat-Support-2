@@ -1,4 +1,4 @@
-modules = ["nodejs-24"]
+modules = ["nodejs-24", "postgresql-16"]
 
 [[artifacts]]
 id = "artifacts/api-server"
@@ -76,3 +76,6 @@ externalPort = 3001
 [[ports]]
 localPort = 25721
 externalPort = 3003
+
+[nix]
+channel = "stable-25_05"
