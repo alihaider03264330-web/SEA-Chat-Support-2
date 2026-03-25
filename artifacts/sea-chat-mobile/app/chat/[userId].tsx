@@ -32,7 +32,7 @@ interface Message {
   sender: string;
   receiver: string;
   message: string;
-  type: "text" | "image" | "pdf" | "voice";
+  type: "text" | "image" | "pdf" | "voice" | "video";
   fileName: string | null;
   isSeen: boolean;
   timestamp: string;
@@ -183,6 +183,38 @@ function MessageBubble({
               </Text>
             </View>
             <Feather name="external-link" size={14} color={isMine ? "rgba(255,255,255,0.6)" : SEA.textSecondary} />
+          </View>
+          <View style={styles.timeTick}>
+            <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
+              {formatTime(msg.timestamp)}
+            </Text>
+            <SeenTick isSeen={msg.isSeen} isMine={isMine} />
+          </View>
+        </Pressable>
+      )}
+
+      {msg.type === "video" && (
+        <Pressable
+          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia]}
+          onPress={() => Linking.openURL(mediaUrl).catch(() => Alert.alert("Cannot open", "Unable to play video."))}
+        >
+          <View style={styles.videoThumb}>
+            <View style={styles.videoPlayOverlay}>
+              <Feather name="play-circle" size={48} color="rgba(255,255,255,0.92)" />
+            </View>
+          </View>
+          <View style={styles.pdfRow}>
+            <View style={[styles.pdfIconWrap, { backgroundColor: isMine ? "rgba(255,255,255,0.2)" : "#EEF0F8" }]}>
+              <Feather name="video" size={20} color={isMine ? SEA.white : SEA.navyMid} />
+            </View>
+            <View style={styles.pdfTextCol}>
+              <Text style={[styles.pdfLabel, { color: isMine ? SEA.white : SEA.textPrimary }]} numberOfLines={1} ellipsizeMode="middle">
+                {displayFileName}
+              </Text>
+              <Text style={[styles.pdfSub, { color: isMine ? "rgba(255,255,255,0.7)" : SEA.textSecondary }]}>
+                Tap to play video
+              </Text>
+            </View>
           </View>
           <View style={styles.timeTick}>
             <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
@@ -385,7 +417,7 @@ export default function ChatScreen() {
 
   const uploadAndSend = async (
     uri: string,
-    fileType: "image" | "pdf" | "voice",
+    fileType: "image" | "pdf" | "voice" | "video",
     name: string,
     mimeType: string
   ) => {
@@ -437,6 +469,25 @@ export default function ChatScreen() {
       const asset = result.assets[0];
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       await uploadAndSend(asset.uri, "image", asset.fileName ?? "image.jpg", asset.mimeType ?? "image/jpeg");
+    }
+  };
+
+  const pickVideo = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== "granted") {
+      Alert.alert("Permission needed", "Allow access to your gallery to send videos.");
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Videos,
+      videoMaxDuration: 300,
+      quality: 1,
+    });
+    if (!result.canceled && result.assets[0]) {
+      const asset = result.assets[0];
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      const ext = asset.uri.split(".").pop()?.toLowerCase() ?? "mp4";
+      await uploadAndSend(asset.uri, "video", asset.fileName ?? `video.${ext}`, asset.mimeType ?? "video/mp4");
     }
   };
 
@@ -535,6 +586,9 @@ export default function ChatScreen() {
           <Pressable onPress={pickImage} style={styles.actionBtn} hitSlop={8}>
             <Feather name="image" size={22} color={SEA.navyLight} />
           </Pressable>
+          <Pressable onPress={pickVideo} style={styles.actionBtn} hitSlop={8}>
+            <Feather name="video" size={22} color={SEA.navyLight} />
+          </Pressable>
           <Pressable onPress={pickDocument} style={styles.actionBtn} hitSlop={8}>
             <Feather name="paperclip" size={22} color={SEA.navyLight} />
           </Pressable>
@@ -623,6 +677,14 @@ const styles = StyleSheet.create({
   bubbleTimeMine: { color: "rgba(255,255,255,0.6)" },
   bubbleTimeTheirs: { color: SEA.textLight },
   msgImage: { width: 200, height: 200, borderRadius: 12 },
+  videoThumb: {
+    width: 200, height: 140, borderRadius: 10,
+    backgroundColor: "#1A1A2E", alignItems: "center", justifyContent: "center",
+    marginBottom: 8, overflow: "hidden",
+  },
+  videoPlayOverlay: {
+    position: "absolute", alignItems: "center", justifyContent: "center",
+  },
   pdfRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 4 },
   pdfIconWrap: {
     width: 40, height: 40, borderRadius: 10,

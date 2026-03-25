@@ -20,9 +20,15 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
-  limits: { fileSize: 10 * 1024 * 1024 },
+  limits: { fileSize: 50 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    const allowed = [".jpg", ".jpeg", ".png", ".pdf", ".aac", ".mp3", ".webm", ".ogg", ".m4a", ".wav", ".caf", ".json"];
+    const allowed = [
+      ".jpg", ".jpeg", ".png", ".gif", ".webp",
+      ".pdf",
+      ".aac", ".mp3", ".webm", ".ogg", ".m4a", ".wav", ".caf",
+      ".mp4", ".mov", ".avi", ".mkv", ".3gp", ".wmv",
+      ".json",
+    ];
     const ext = path.extname(file.originalname).toLowerCase();
     if (allowed.includes(ext)) {
       cb(null, true);
