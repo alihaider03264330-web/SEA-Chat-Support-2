@@ -9,15 +9,15 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_DOMAIN": "65648230-2234-4124-a143-2a7191af7d1e-00-xyx42p418lii.sisko.replit.dev"
+        "EXPO_PUBLIC_DOMAIN": "sea-chat-support--haidermali430.replit.app"
       }
     },
     "production": {
       "android": {
-        "buildType": "app-bundle"
+        "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_DOMAIN": "65648230-2234-4124-a143-2a7191af7d1e-00-xyx42p418lii.sisko.replit.dev"
+        "EXPO_PUBLIC_DOMAIN": "sea-chat-support--haidermali430.replit.app"
       }
     }
   },
