@@ -9,7 +9,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_DOMAIN": "fa74cde5-00fa-4ba0-8e8c-8cad8b8ea7a1-00-18yeh29g92pv8.pike.replit.dev"
+        "EXPO_PUBLIC_DOMAIN": "65648230-2234-4124-a143-2a7191af7d1e-00-xyx42p418lii.sisko.replit.dev"
       }
     },
     "production": {
@@ -17,7 +17,7 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_DOMAIN": "fa74cde5-00fa-4ba0-8e8c-8cad8b8ea7a1-00-18yeh29g92pv8.pike.replit.dev"
+        "EXPO_PUBLIC_DOMAIN": "65648230-2234-4124-a143-2a7191af7d1e-00-xyx42p418lii.sisko.replit.dev"
       }
     }
   },
