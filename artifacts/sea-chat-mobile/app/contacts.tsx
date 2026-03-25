@@ -148,14 +148,9 @@ export default function ContactsScreen() {
     setMenuVisible(false);
     const url = "https://wa.me/923264330790";
     try {
-      const supported = await Linking.canOpenURL(url);
-      if (supported) {
-        await Linking.openURL(url);
-      } else {
-        Alert.alert("WhatsApp not found", "Please install WhatsApp to contact the admin.");
-      }
+      await Linking.openURL(url);
     } catch {
-      Alert.alert("Error", "Could not open WhatsApp.");
+      Alert.alert("Error", "Could not open the link. Please try again.");
     }
   };
 
@@ -258,24 +253,28 @@ export default function ContactsScreen() {
         transparent
         animationType="fade"
         onRequestClose={() => setMenuVisible(false)}
+        statusBarTranslucent
       >
         <Pressable style={styles.modalOverlay} onPress={() => setMenuVisible(false)}>
-          <View style={[styles.menuContainer, { top: insets.top + 60 }]}>
-            <TouchableOpacity style={styles.menuItem} onPress={handleContactAdmin} activeOpacity={0.7}>
+          <Pressable
+            style={[styles.menuContainer, { top: insets.top + 60 }]}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <TouchableOpacity style={styles.menuItemFirst} onPress={handleContactAdmin} activeOpacity={0.7}>
               <Feather name="message-circle" size={18} color="#25D366" style={styles.menuIcon} />
               <View style={styles.menuItemContent}>
                 <Text style={styles.menuItemText}>Contact Admin</Text>
-                <Text style={styles.menuItemSubtext}>Chat with admin on WhatsApp</Text>
+                <Text style={styles.menuItemSubtext}>Chat on WhatsApp</Text>
               </View>
             </TouchableOpacity>
 
             <View style={styles.menuDivider} />
 
-            <TouchableOpacity style={styles.menuItem} onPress={handleLogout} activeOpacity={0.7}>
+            <TouchableOpacity style={styles.menuItemLast} onPress={handleLogout} activeOpacity={0.7}>
               <Feather name="log-out" size={18} color="#E53935" style={styles.menuIcon} />
               <Text style={[styles.menuItemText, styles.menuItemDanger]}>Log out</Text>
             </TouchableOpacity>
-          </View>
+          </Pressable>
         </Pressable>
       </Modal>
     </View>
@@ -386,16 +385,31 @@ const styles = StyleSheet.create({
     minWidth: 230,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.18,
+    shadowOpacity: 0.22,
     shadowRadius: 16,
-    elevation: 10,
-    overflow: "hidden",
+    elevation: 12,
+  },
+  menuItemFirst: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    borderTopLeftRadius: 14,
+    borderTopRightRadius: 14,
+  },
+  menuItemLast: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    borderBottomLeftRadius: 14,
+    borderBottomRightRadius: 14,
   },
   menuItem: {
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 18,
-    paddingVertical: 15,
+    paddingVertical: 16,
   },
   menuItemContent: { flex: 1 },
   menuIcon: { marginRight: 14 },
