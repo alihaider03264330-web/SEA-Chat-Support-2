@@ -5,6 +5,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -21,7 +22,7 @@ const API_BASE = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api/admin`;
 type TabKey = "users" | "contacts" | "conversations" | "messages";
 
 interface User { id: number; username: string; displayName: string; role: string; createdAt: string; }
-interface Message { id: number; sender: string; receiver: string; message: string; type: string; timestamp: string; }
+interface Message { id: number; sender: string; receiver: string; message: string; type: string; fileName?: string; timestamp: string; }
 interface Contact { id: number; username: string; contactUsername: string; }
 interface Convo { user1: string; user2: string; lastMessage: string; lastTime: string; count: number; }
 
@@ -125,6 +126,33 @@ export default function AdminDashboard() {
       { text: "Cancel", style: "cancel" },
       { text: "Delete", style: "destructive", onPress: async () => {
         try { await adminFetch(`/messages/${id}`, { method: "DELETE" }); load(); }
+        catch (e: unknown) { Alert.alert("Error", e instanceof Error ? e.message : "Failed"); }
+      }},
+    ]);
+  }
+
+  async function handleDeleteConversation(convo: Convo) {
+    Alert.alert("Delete Conversation", `Delete all messages between @${convo.user1} and @${convo.user2}?`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete All", style: "destructive", onPress: async () => {
+        try {
+          await adminFetch(`/conversations?user1=${convo.user1}&user2=${convo.user2}`, { method: "DELETE" });
+          load();
+        }
+        catch (e: unknown) { Alert.alert("Error", e instanceof Error ? e.message : "Failed"); }
+      }},
+    ]);
+  }
+
+  async function handleDeleteAllMessages() {
+    if (!selectedConvo) return;
+    Alert.alert("Delete All Messages", `Delete all ${messages.length} messages in this conversation?`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete All", style: "destructive", onPress: async () => {
+        try {
+          await adminFetch(`/conversations?user1=${selectedConvo.user1}&user2=${selectedConvo.user2}`, { method: "DELETE" });
+          setMessages([]);
+        }
         catch (e: unknown) { Alert.alert("Error", e instanceof Error ? e.message : "Failed"); }
       }},
     ]);
@@ -264,8 +292,8 @@ export default function AdminDashboard() {
             <View>
               <Text style={[styles.sectionTitle, { marginBottom: 12 }]}>All Conversations ({convos.length})</Text>
               {convos.map((c, i) => (
-                <Pressable key={i} style={styles.card} onPress={() => { setSelectedConvo(c); setTab("messages"); }}>
-                  <View style={{ flex: 1 }}>
+                <View key={i} style={styles.card}>
+                  <Pressable style={{ flex: 1 }} onPress={() => { setSelectedConvo(c); setTab("messages"); }}>
                     <Text style={styles.cardTitle}>
                       <Text style={{ color: "#60a5fa" }}>@{c.user1}</Text>
                       <Text style={{ color: "#94a3b8" }}> ↔ </Text>
@@ -273,9 +301,16 @@ export default function AdminDashboard() {
                     </Text>
                     <Text style={styles.cardSub} numberOfLines={1}>{c.lastMessage}</Text>
                     <Text style={[styles.cardSub, { fontSize: 11, marginTop: 2 }]}>{c.count} messages</Text>
+                  </Pressable>
+                  <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+                    <Pressable onPress={() => { setSelectedConvo(c); setTab("messages"); }} style={styles.viewBtn}>
+                      <Feather name="chevron-right" size={18} color="#60a5fa" />
+                    </Pressable>
+                    <Pressable onPress={() => handleDeleteConversation(c)} style={styles.deleteBtn}>
+                      <Feather name="trash-2" size={16} color="#f87171" />
+                    </Pressable>
                   </View>
-                  <Feather name="chevron-right" size={18} color="#334155" />
-                </Pressable>
+                </View>
               ))}
               {convos.length === 0 && <Text style={styles.emptyText}>No conversations yet.</Text>}
             </View>
@@ -289,9 +324,17 @@ export default function AdminDashboard() {
                 <Text style={styles.backRowText}>Back to conversations</Text>
               </Pressable>
               {selectedConvo && (
-                <Text style={[styles.sectionTitle, { marginBottom: 12 }]}>
-                  @{selectedConvo.user1} ↔ @{selectedConvo.user2}
-                </Text>
+                <View style={[styles.sectionHeader, { marginBottom: 12 }]}>
+                  <Text style={styles.sectionTitle}>
+                    @{selectedConvo.user1} ↔ @{selectedConvo.user2}
+                  </Text>
+                  {messages.length > 0 && (
+                    <Pressable style={styles.deleteAllBtn} onPress={handleDeleteAllMessages}>
+                      <Feather name="trash-2" size={13} color="#fff" />
+                      <Text style={styles.deleteAllBtnText}>Delete All</Text>
+                    </Pressable>
+                  )}
+                </View>
               )}
               {!selectedConvo && <Text style={styles.emptyText}>Select a conversation first.</Text>}
               {messages.map(msg => (
@@ -300,8 +343,34 @@ export default function AdminDashboard() {
                     <View style={{ flexDirection: "row", gap: 6, alignItems: "center", marginBottom: 4 }}>
                       <Text style={{ color: "#60a5fa", fontFamily: "Inter_600SemiBold", fontSize: 13 }}>@{msg.sender}</Text>
                       <Text style={{ color: "#475569", fontSize: 11 }}>→ @{msg.receiver}</Text>
+                      {msg.type !== "text" && (
+                        <View style={styles.typeBadge}>
+                          <Text style={styles.typeBadgeText}>
+                            {msg.type === "image" ? "📷 Image" : msg.type === "voice" ? "🎤 Voice" : msg.type === "pdf" ? "📄 PDF" : msg.type === "video" ? "🎥 Video" : msg.type}
+                          </Text>
+                        </View>
+                      )}
                     </View>
-                    <Text style={styles.msgText} numberOfLines={3}>{msg.message}</Text>
+                    {msg.type === "image" ? (
+                      <Image source={{ uri: msg.message }} style={styles.msgImage} resizeMode="cover" />
+                    ) : msg.type === "voice" ? (
+                      <View style={styles.mediaBox}>
+                        <Feather name="mic" size={16} color="#60a5fa" />
+                        <Text style={styles.mediaBoxText}>Voice Note</Text>
+                      </View>
+                    ) : msg.type === "video" ? (
+                      <View style={styles.mediaBox}>
+                        <Feather name="video" size={16} color="#a78bfa" />
+                        <Text style={styles.mediaBoxText}>Video</Text>
+                      </View>
+                    ) : msg.type === "pdf" ? (
+                      <View style={styles.mediaBox}>
+                        <Feather name="file-text" size={16} color="#f59e0b" />
+                        <Text style={styles.mediaBoxText}>{msg.fileName || "Document"}</Text>
+                      </View>
+                    ) : (
+                      <Text style={styles.msgText} numberOfLines={3}>{msg.message}</Text>
+                    )}
                     <Text style={styles.msgTime}>{new Date(msg.timestamp).toLocaleString()}</Text>
                   </View>
                   <Pressable onPress={() => handleDeleteMessage(msg.id)} style={styles.deleteBtn}>
@@ -414,6 +483,14 @@ const styles = StyleSheet.create({
   roleBadge: { alignSelf: "flex-start", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, marginTop: 6 },
   roleBadgeText: { fontFamily: "Inter_600SemiBold", fontSize: 10, color: "#fff", letterSpacing: 0.5 },
   deleteBtn: { padding: 8, borderRadius: 8, backgroundColor: "rgba(239,68,68,0.1)" },
+  viewBtn: { padding: 8, borderRadius: 8, backgroundColor: "rgba(96,165,250,0.1)" },
+  deleteAllBtn: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#ef4444", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
+  deleteAllBtnText: { fontFamily: "Inter_600SemiBold", fontSize: 13, color: "#fff" },
+  typeBadge: { backgroundColor: "rgba(71,85,105,0.5)", borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
+  typeBadgeText: { fontFamily: "Inter_500Medium", fontSize: 10, color: "#94a3b8" },
+  msgImage: { width: "100%", height: 160, borderRadius: 8, marginVertical: 6, backgroundColor: "#0f172a" },
+  mediaBox: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#0f172a", borderRadius: 8, padding: 10, marginVertical: 4, borderWidth: 1, borderColor: "#334155" },
+  mediaBoxText: { fontFamily: "Inter_500Medium", fontSize: 13, color: "#94a3b8" },
   emptyText: { fontFamily: "Inter_400Regular", fontSize: 14, color: "#475569", textAlign: "center", paddingVertical: 32 },
   backRow: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 16 },
   backRowText: { fontFamily: "Inter_600SemiBold", fontSize: 14, color: "#60a5fa" },

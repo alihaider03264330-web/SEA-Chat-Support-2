@@ -157,6 +157,23 @@ router.delete("/messages/:id", adminAuth, async (req, res) => {
   }
 });
 
+router.delete("/conversations", adminAuth, async (req, res) => {
+  try {
+    const { user1, user2 } = req.query as { user1?: string; user2?: string };
+    if (!user1 || !user2) return res.status(400).json({ error: "user1 and user2 required" });
+    await db.delete(messagesTable).where(
+      or(
+        and(eq(messagesTable.sender, user1), eq(messagesTable.receiver, user2)),
+        and(eq(messagesTable.sender, user2), eq(messagesTable.receiver, user1))
+      )
+    );
+    return res.json({ success: true });
+  } catch (err) {
+    console.error("Delete conversation error:", err);
+    return res.status(500).json({ error: "Failed to delete conversation" });
+  }
+});
+
 router.get("/contacts", adminAuth, async (_req, res) => {
   try {
     const contacts = await db.select().from(userContactsTable);
