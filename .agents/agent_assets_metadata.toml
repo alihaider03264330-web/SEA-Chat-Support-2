@@ -2,7 +2,7 @@ uploads = []
 generated = []
 
 [[outputs]]
-id = "yUAtdO-1HoP4ER0Sb4IIm"
-uri = "file://sea-chat-full-backup.tar.gz"
+id = "CgH0cgyhAn7qm2dOtJ_PM"
+uri = "file://workspace_backup.tar.gz"
 type = "unspecified"
-title = "SEA Chat — Complete Project Backup (Latest)"
+title = "SEA Chat - Complete Project Backup"
