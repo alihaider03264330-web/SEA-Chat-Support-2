@@ -287,6 +287,7 @@ export default function ChatScreen() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [sendingType, setSendingType] = useState<"image" | "pdf" | "voice" | "video" | null>(null);
   const [connected, setConnected] = useState(false);
   const [recording, setRecording] = useState<Audio.Recording | null>(null);
   const [isRecording, setIsRecording] = useState(false);
@@ -441,6 +442,7 @@ export default function ChatScreen() {
   ) => {
     if (!user) return;
     setSending(true);
+    setSendingType(fileType);
     try {
       const formData = new FormData();
       formData.append("file", { uri, name, type: mimeType } as unknown as Blob);
@@ -470,6 +472,7 @@ export default function ChatScreen() {
       Alert.alert("Upload failed", "Could not send file. Please try again.");
     } finally {
       setSending(false);
+      setSendingType(null);
     }
   };
 
@@ -635,6 +638,18 @@ export default function ChatScreen() {
           }
         />
 
+        {sendingType && (
+          <View style={styles.sendingBanner}>
+            <ActivityIndicator size="small" color={SEA.navyMid} />
+            <Text style={styles.sendingBannerText}>
+              {sendingType === "image" ? "Sending image..." :
+               sendingType === "video" ? "Sending video..." :
+               sendingType === "pdf" ? "Sending file..." :
+               "Sending voice note..."}
+            </Text>
+          </View>
+        )}
+
         <View style={[styles.inputBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
           <Pressable onPress={pickImage} style={styles.actionBtn} hitSlop={8}>
             <Feather name="image" size={22} color={SEA.navyLight} />
@@ -722,6 +737,12 @@ const styles = StyleSheet.create({
   statusDot: { width: 7, height: 7, borderRadius: 4 },
   headerStatus: { fontFamily: "Inter_400Regular", fontSize: 12, color: "rgba(255,255,255,0.7)" },
   messageList: { paddingHorizontal: 12, paddingTop: 16, paddingBottom: 8, flexGrow: 1, justifyContent: "flex-end" },
+  sendingBanner: {
+    flexDirection: "row", alignItems: "center", gap: 8,
+    backgroundColor: "#EEF0F8", borderTopWidth: 1, borderTopColor: "#CBD5E1",
+    paddingHorizontal: 16, paddingVertical: 8,
+  },
+  sendingBannerText: { fontFamily: "Inter_500Medium", fontSize: 13, color: SEA.navyMid },
   dateSep: { flexDirection: "row", alignItems: "center", marginVertical: 12, paddingHorizontal: 8 },
   dateSepLine: { flex: 1, height: 1, backgroundColor: "#CBD5E1" },
   dateSepText: { fontFamily: "Inter_500Medium", fontSize: 11, color: "#94a3b8", marginHorizontal: 10, textAlign: "center" },
