@@ -114,6 +114,7 @@ export default function LoginScreen() {
                 <Text style={styles.logoText}>SEA</Text>
               </View>
             </Pressable>
+            <Text style={styles.appName}>Spiritual Ethics Academy</Text>
             <Text style={styles.tagline}>Secrets Of Success, Wide Open</Text>
           </Animated.View>
 
@@ -202,6 +203,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   logoText: { fontFamily: "Inter_700Bold", fontSize: 28, color: SEA.white, letterSpacing: 2 },
+  appName: { fontFamily: "Inter_700Bold", fontSize: 18, color: SEA.white, textAlign: "center", marginBottom: 6, letterSpacing: 0.5 },
   tagline: { fontFamily: "Inter_400Regular", fontSize: 13, color: "rgba(255,255,255,0.7)", textAlign: "center" },
   card: {
     backgroundColor: SEA.white,

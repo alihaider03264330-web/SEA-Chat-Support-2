@@ -6,7 +6,7 @@ import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useLocalSearchParams } from "expo-router";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -51,6 +51,17 @@ function formatTime(ts: string) {
   const d = new Date(ts);
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
+
+function formatDateLabel(d: Date): string {
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return d.toLocaleDateString([], { weekday: "short", year: "numeric", month: "short", day: "numeric" });
+}
+
+type ListItem = { kind: "msg"; msg: Message } | { kind: "sep"; label: string; key: string };
 
 function SeenTick({ isSeen, isMine }: { isSeen: boolean; isMine: boolean }) {
   if (!isMine) return null;
@@ -559,6 +570,21 @@ export default function ChatScreen() {
 
   const isMine = (msg: Message) => String(msg.sender) === String(user?.id);
 
+  const listItems = useMemo<ListItem[]>(() => {
+    const result: ListItem[] = [];
+    let lastDateStr = "";
+    for (const msg of messages) {
+      const d = new Date(msg.timestamp);
+      const dateStr = d.toDateString();
+      if (dateStr !== lastDateStr) {
+        result.push({ kind: "sep", label: formatDateLabel(d), key: `sep_${msg.id}_${dateStr}` });
+        lastDateStr = dateStr;
+      }
+      result.push({ kind: "msg", msg });
+    }
+    return result;
+  }, [messages]);
+
   return (
     <View style={styles.container}>
       <LinearGradient colors={[SEA.navy, SEA.navyMid]} style={[styles.header, { paddingTop: insets.top + 10 }]}>
@@ -570,6 +596,7 @@ export default function ChatScreen() {
             <Text style={styles.headerAvatarText}>{getInitials(userName ?? "?")}</Text>
           </View>
           <View style={styles.headerInfo}>
+            <Text style={styles.headerAppName} numberOfLines={1}>Spiritual Ethics Academy</Text>
             <Text style={styles.headerName} numberOfLines={1}>{userName}</Text>
             <View style={styles.statusRow}>
               <View style={[styles.statusDot, { backgroundColor: connected ? "#4CAF50" : "#9E9E9E" }]} />
@@ -581,11 +608,19 @@ export default function ChatScreen() {
 
       <KeyboardAvoidingView style={styles.flex} behavior="padding" keyboardVerticalOffset={0}>
         <FlatList
-          data={messages}
-          keyExtractor={(item) => item.id.toString()}
-          renderItem={({ item }) => (
-            <MessageBubble msg={item} isMine={isMine(item)} apiBase={apiBase} />
-          )}
+          data={listItems}
+          keyExtractor={(item) => item.kind === "msg" ? item.msg.id.toString() : item.key}
+          renderItem={({ item }) =>
+            item.kind === "sep" ? (
+              <View style={styles.dateSep}>
+                <View style={styles.dateSepLine} />
+                <Text style={styles.dateSepText}>{item.label}</Text>
+                <View style={styles.dateSepLine} />
+              </View>
+            ) : (
+              <MessageBubble msg={item.msg} isMine={isMine(item.msg)} apiBase={apiBase} />
+            )
+          }
           inverted
           contentContainerStyle={styles.messageList}
           keyboardDismissMode="interactive"
@@ -681,11 +716,15 @@ const styles = StyleSheet.create({
   },
   headerAvatarText: { fontFamily: "Inter_700Bold", fontSize: 15, color: SEA.white },
   headerInfo: { flex: 1 },
-  headerName: { fontFamily: "Inter_600SemiBold", fontSize: 16, color: SEA.white },
+  headerAppName: { fontFamily: "Inter_400Regular", fontSize: 10, color: "rgba(255,255,255,0.65)", letterSpacing: 0.5, textTransform: "uppercase", marginBottom: 1 },
+  headerName: { fontFamily: "Inter_600SemiBold", fontSize: 15, color: SEA.white },
   statusRow: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 2 },
   statusDot: { width: 7, height: 7, borderRadius: 4 },
   headerStatus: { fontFamily: "Inter_400Regular", fontSize: 12, color: "rgba(255,255,255,0.7)" },
   messageList: { paddingHorizontal: 12, paddingTop: 16, paddingBottom: 8, flexGrow: 1, justifyContent: "flex-end" },
+  dateSep: { flexDirection: "row", alignItems: "center", marginVertical: 12, paddingHorizontal: 8 },
+  dateSepLine: { flex: 1, height: 1, backgroundColor: "#CBD5E1" },
+  dateSepText: { fontFamily: "Inter_500Medium", fontSize: 11, color: "#94a3b8", marginHorizontal: 10, textAlign: "center" },
   emptyChat: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 60 },
   emptyChatText: { fontFamily: "Inter_600SemiBold", fontSize: 17, color: SEA.textPrimary },
   emptyChatSub: { fontFamily: "Inter_400Regular", fontSize: 14, color: SEA.textSecondary },
