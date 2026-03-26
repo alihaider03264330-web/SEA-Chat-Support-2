@@ -90,9 +90,12 @@ function MessageBubble({
     try {
       if (playing) {
         await soundRef.current?.stopAsync();
+        await soundRef.current?.unloadAsync();
+        soundRef.current = null;
         setPlaying(false);
         return;
       }
+      await Audio.setAudioModeAsync({ allowsRecordingIOS: false, playsInSilentModeIOS: true });
       const url = msg.message.startsWith("http")
         ? msg.message
         : `https://${process.env.EXPO_PUBLIC_DOMAIN}${msg.message}`;
@@ -100,8 +103,12 @@ function MessageBubble({
       soundRef.current = sound;
       setPlaying(true);
       await sound.playAsync();
-      sound.setOnPlaybackStatusUpdate((status) => {
-        if (status.isLoaded && status.didJustFinish) setPlaying(false);
+      sound.setOnPlaybackStatusUpdate(async (status) => {
+        if (status.isLoaded && status.didJustFinish) {
+          setPlaying(false);
+          await sound.unloadAsync();
+          soundRef.current = null;
+        }
       });
     } catch {
       setPlaying(false);
@@ -539,6 +546,17 @@ export default function ChatScreen() {
     }
   };
 
+  const cancelRecording = async () => {
+    if (!recording) return;
+    setIsRecording(false);
+    try {
+      await recording.stopAndUnloadAsync();
+      await Audio.setAudioModeAsync({ allowsRecordingIOS: false, playsInSilentModeIOS: true });
+    } catch {}
+    setRecording(null);
+    await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  };
+
   const isMine = (msg: Message) => String(msg.sender) === String(user?.id);
 
   return (
@@ -616,17 +634,30 @@ export default function ChatScreen() {
                 <Feather name="send" size={18} color={SEA.white} />
               )}
             </Pressable>
+          ) : isRecording ? (
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <Pressable
+                onPress={cancelRecording}
+                style={({ pressed }) => [styles.sendBtn, { backgroundColor: SEA.danger }, pressed && { opacity: 0.8 }]}
+                hitSlop={8}
+              >
+                <Feather name="x" size={18} color={SEA.white} />
+              </Pressable>
+              <Pressable
+                onPress={stopRecording}
+                style={({ pressed }) => [styles.sendBtn, { backgroundColor: "#22c55e" }, pressed && { opacity: 0.8 }]}
+                hitSlop={8}
+              >
+                <Feather name="send" size={18} color={SEA.white} />
+              </Pressable>
+            </View>
           ) : (
             <Pressable
-              onPress={isRecording ? stopRecording : startRecording}
-              style={({ pressed }) => [
-                styles.sendBtn,
-                isRecording && { backgroundColor: SEA.danger },
-                pressed && { opacity: 0.8 },
-              ]}
+              onPress={startRecording}
+              style={({ pressed }) => [styles.sendBtn, pressed && { opacity: 0.8 }]}
               hitSlop={8}
             >
-              <Feather name={isRecording ? "square" : "mic"} size={18} color={SEA.white} />
+              <Feather name="mic" size={18} color={SEA.white} />
             </Pressable>
           )}
         </View>
