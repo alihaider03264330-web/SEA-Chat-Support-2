@@ -6,3 +6,9 @@ id = "o7gtXX6y-hh9xuVcNUMg5"
 uri = "file://workspace_backup.tar.gz"
 type = "unspecified"
 title = "SEA Chat - Updated Project Backup (Mar 26)"
+
+[[outputs]]
+id = "tCHF3Nqf2DKbKwe7n0odM"
+uri = "file://sea-chat-production.tar.gz"
+type = "unspecified"
+title = "SEA Chat — Hostinger Production Package"
