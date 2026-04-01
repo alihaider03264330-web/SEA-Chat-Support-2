@@ -1,11 +1,14 @@
 import { Feather } from "@expo/vector-icons";
+import * as FileSystem from "expo-file-system/legacy";
 import { router } from "expo-router";
-import React, { useCallback, useEffect, useState } from "react";
+import * as Sharing from "expo-sharing";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   FlatList,
   Image,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -18,6 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const API_BASE = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api/admin`;
+const MEDIA_BASE = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
 
 type TabKey = "users" | "contacts" | "conversations" | "messages";
 
@@ -25,6 +29,23 @@ interface User { id: number; username: string; displayName: string; role: string
 interface Message { id: number; sender: string; receiver: string; message: string; type: string; fileName?: string; timestamp: string; }
 interface Contact { id: number; username: string; contactUsername: string; }
 interface Convo { user1: string; user2: string; lastMessage: string; lastTime: string; count: number; }
+
+async function adminDownload(relativeUrl: string, fileName: string) {
+  try {
+    const fullUrl = relativeUrl.startsWith("http") ? relativeUrl : `${MEDIA_BASE}${relativeUrl}`;
+    const ext = fileName.split(".").pop()?.toLowerCase() ?? "bin";
+    const localPath = `${FileSystem.cacheDirectory}admin_${Date.now()}.${ext}`;
+    const { uri } = await FileSystem.downloadAsync(fullUrl, localPath);
+    const canShare = await Sharing.isAvailableAsync();
+    if (canShare) {
+      await Sharing.shareAsync(uri, { dialogTitle: `Save ${fileName}` });
+    } else {
+      await Linking.openURL(fullUrl);
+    }
+  } catch {
+    Alert.alert("Error", "Could not download the file.");
+  }
+}
 
 const ROLE_COLORS: Record<string, string> = { admin: "#7c3aed", tutor: "#0891b2", student: "#059669" };
 
@@ -74,15 +95,24 @@ export default function AdminDashboard() {
     AsyncStorage.getItem("sea_admin_user").then(u => { if (u) setAdminUser(u); });
   }, []);
 
+  const displayNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const u of users) map.set(u.username, u.displayName);
+    return map;
+  }, [users]);
+
+  const getDN = (username: string) => displayNameMap.get(username) || username;
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      if (tab === "users") setUsers(await adminFetch<User[]>("/users"));
-      else if (tab === "contacts") {
-        setUsers(await adminFetch<User[]>("/users"));
+      const allUsers = await adminFetch<User[]>("/users");
+      setUsers(allUsers);
+      if (tab === "contacts") {
         setContacts(await adminFetch<Contact[]>("/contacts"));
-      } else if (tab === "conversations") setConvos(await adminFetch<Convo[]>("/conversations"));
-      else if (tab === "messages" && selectedConvo) {
+      } else if (tab === "conversations") {
+        setConvos(await adminFetch<Convo[]>("/conversations"));
+      } else if (tab === "messages" && selectedConvo) {
         const msgs = await adminFetch<Message[]>(`/messages?user1=${selectedConvo.user1}&user2=${selectedConvo.user2}`);
         setMessages(msgs);
       }
@@ -295,10 +325,11 @@ export default function AdminDashboard() {
                 <View key={i} style={styles.card}>
                   <Pressable style={{ flex: 1 }} onPress={() => { setSelectedConvo(c); setTab("messages"); }}>
                     <Text style={styles.cardTitle}>
-                      <Text style={{ color: "#60a5fa" }}>@{c.user1}</Text>
+                      <Text style={{ color: "#60a5fa" }}>{getDN(c.user1)}</Text>
                       <Text style={{ color: "#94a3b8" }}> ↔ </Text>
-                      <Text style={{ color: "#34d399" }}>@{c.user2}</Text>
+                      <Text style={{ color: "#34d399" }}>{getDN(c.user2)}</Text>
                     </Text>
+                    <Text style={[styles.cardSub, { color: "#475569" }]}>@{c.user1} ↔ @{c.user2}</Text>
                     <Text style={styles.cardSub} numberOfLines={1}>{c.lastMessage}</Text>
                     <Text style={[styles.cardSub, { fontSize: 11, marginTop: 2 }]}>{c.count} messages</Text>
                   </Pressable>
@@ -325,9 +356,12 @@ export default function AdminDashboard() {
               </Pressable>
               {selectedConvo && (
                 <View style={[styles.sectionHeader, { marginBottom: 12 }]}>
-                  <Text style={styles.sectionTitle}>
-                    @{selectedConvo.user1} ↔ @{selectedConvo.user2}
-                  </Text>
+                  <View>
+                    <Text style={styles.sectionTitle}>
+                      {getDN(selectedConvo.user1)} ↔ {getDN(selectedConvo.user2)}
+                    </Text>
+                    <Text style={[styles.cardSub, { color: "#475569" }]}>@{selectedConvo.user1} ↔ @{selectedConvo.user2}</Text>
+                  </View>
                   {messages.length > 0 && (
                     <Pressable style={styles.deleteAllBtn} onPress={handleDeleteAllMessages}>
                       <Feather name="trash-2" size={13} color="#fff" />
@@ -337,47 +371,106 @@ export default function AdminDashboard() {
                 </View>
               )}
               {!selectedConvo && <Text style={styles.emptyText}>Select a conversation first.</Text>}
-              {messages.map(msg => (
-                <View key={msg.id} style={styles.msgCard}>
-                  <View style={{ flex: 1 }}>
-                    <View style={{ flexDirection: "row", gap: 6, alignItems: "center", marginBottom: 4 }}>
-                      <Text style={{ color: "#60a5fa", fontFamily: "Inter_600SemiBold", fontSize: 13 }}>@{msg.sender}</Text>
-                      <Text style={{ color: "#475569", fontSize: 11 }}>→ @{msg.receiver}</Text>
-                      {msg.type !== "text" && (
-                        <View style={styles.typeBadge}>
-                          <Text style={styles.typeBadgeText}>
-                            {msg.type === "image" ? "📷 Image" : msg.type === "voice" ? "🎤 Voice" : msg.type === "pdf" ? "📄 PDF" : msg.type === "video" ? "🎥 Video" : msg.type}
-                          </Text>
+              {messages.map(msg => {
+                const fullMediaUrl = msg.message.startsWith("http")
+                  ? msg.message
+                  : `${MEDIA_BASE}${msg.message}`;
+                const mediaFileName = msg.fileName || msg.message.split("/").pop() || "file";
+                return (
+                  <View key={msg.id} style={styles.msgCard}>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: "row", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 4 }}>
+                        <Text style={{ color: "#60a5fa", fontFamily: "Inter_600SemiBold", fontSize: 13 }}>{getDN(msg.sender)}</Text>
+                        <Text style={{ color: "#475569", fontSize: 11 }}>(@{msg.sender})</Text>
+                        <Text style={{ color: "#475569", fontSize: 11 }}>→</Text>
+                        <Text style={{ color: "#34d399", fontFamily: "Inter_600SemiBold", fontSize: 13 }}>{getDN(msg.receiver)}</Text>
+                        <Text style={{ color: "#475569", fontSize: 11 }}>(@{msg.receiver})</Text>
+                        {msg.type !== "text" && (
+                          <View style={styles.typeBadge}>
+                            <Text style={styles.typeBadgeText}>
+                              {msg.type === "image" ? "📷 Image" : msg.type === "voice" ? "🎤 Voice" : msg.type === "pdf" ? "📄 PDF" : msg.type === "video" ? "🎥 Video" : msg.type}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                      {msg.type === "image" ? (
+                        <View>
+                          <Pressable onPress={() => Linking.openURL(fullMediaUrl)}>
+                            <Image source={{ uri: fullMediaUrl }} style={styles.msgImage} resizeMode="cover" />
+                          </Pressable>
+                          <Pressable
+                            style={styles.adminMediaBtn}
+                            onPress={() => adminDownload(msg.message, mediaFileName)}
+                          >
+                            <Feather name="download" size={13} color="#60a5fa" />
+                            <Text style={styles.adminMediaBtnText}>Download Image</Text>
+                          </Pressable>
                         </View>
+                      ) : msg.type === "voice" ? (
+                        <View>
+                          <Pressable
+                            style={styles.mediaBox}
+                            onPress={() => Linking.openURL(fullMediaUrl).catch(() => {})}
+                          >
+                            <Feather name="mic" size={16} color="#60a5fa" />
+                            <Text style={styles.mediaBoxText}>Voice Note</Text>
+                            <Feather name="external-link" size={13} color="#475569" />
+                          </Pressable>
+                          <Pressable
+                            style={styles.adminMediaBtn}
+                            onPress={() => adminDownload(msg.message, mediaFileName)}
+                          >
+                            <Feather name="download" size={13} color="#60a5fa" />
+                            <Text style={styles.adminMediaBtnText}>Download Audio</Text>
+                          </Pressable>
+                        </View>
+                      ) : msg.type === "video" ? (
+                        <View>
+                          <Pressable
+                            style={styles.mediaBox}
+                            onPress={() => Linking.openURL(fullMediaUrl).catch(() => {})}
+                          >
+                            <Feather name="video" size={16} color="#a78bfa" />
+                            <Text style={styles.mediaBoxText}>{mediaFileName}</Text>
+                            <Feather name="external-link" size={13} color="#475569" />
+                          </Pressable>
+                          <Pressable
+                            style={styles.adminMediaBtn}
+                            onPress={() => adminDownload(msg.message, mediaFileName)}
+                          >
+                            <Feather name="download" size={13} color="#a78bfa" />
+                            <Text style={[styles.adminMediaBtnText, { color: "#a78bfa" }]}>Download Video</Text>
+                          </Pressable>
+                        </View>
+                      ) : msg.type === "pdf" ? (
+                        <View>
+                          <Pressable
+                            style={styles.mediaBox}
+                            onPress={() => Linking.openURL(fullMediaUrl).catch(() => {})}
+                          >
+                            <Feather name="file-text" size={16} color="#f59e0b" />
+                            <Text style={styles.mediaBoxText} numberOfLines={1}>{msg.fileName || "Document"}</Text>
+                            <Feather name="external-link" size={13} color="#475569" />
+                          </Pressable>
+                          <Pressable
+                            style={styles.adminMediaBtn}
+                            onPress={() => adminDownload(msg.message, msg.fileName || "document.pdf")}
+                          >
+                            <Feather name="download" size={13} color="#f59e0b" />
+                            <Text style={[styles.adminMediaBtnText, { color: "#f59e0b" }]}>Download PDF</Text>
+                          </Pressable>
+                        </View>
+                      ) : (
+                        <Text style={styles.msgText} numberOfLines={3}>{msg.message}</Text>
                       )}
+                      <Text style={styles.msgTime}>{new Date(msg.timestamp).toLocaleString()}</Text>
                     </View>
-                    {msg.type === "image" ? (
-                      <Image source={{ uri: msg.message }} style={styles.msgImage} resizeMode="cover" />
-                    ) : msg.type === "voice" ? (
-                      <View style={styles.mediaBox}>
-                        <Feather name="mic" size={16} color="#60a5fa" />
-                        <Text style={styles.mediaBoxText}>Voice Note</Text>
-                      </View>
-                    ) : msg.type === "video" ? (
-                      <View style={styles.mediaBox}>
-                        <Feather name="video" size={16} color="#a78bfa" />
-                        <Text style={styles.mediaBoxText}>Video</Text>
-                      </View>
-                    ) : msg.type === "pdf" ? (
-                      <View style={styles.mediaBox}>
-                        <Feather name="file-text" size={16} color="#f59e0b" />
-                        <Text style={styles.mediaBoxText}>{msg.fileName || "Document"}</Text>
-                      </View>
-                    ) : (
-                      <Text style={styles.msgText} numberOfLines={3}>{msg.message}</Text>
-                    )}
-                    <Text style={styles.msgTime}>{new Date(msg.timestamp).toLocaleString()}</Text>
+                    <Pressable onPress={() => handleDeleteMessage(msg.id)} style={styles.deleteBtn}>
+                      <Feather name="trash-2" size={16} color="#f87171" />
+                    </Pressable>
                   </View>
-                  <Pressable onPress={() => handleDeleteMessage(msg.id)} style={styles.deleteBtn}>
-                    <Feather name="trash-2" size={16} color="#f87171" />
-                  </Pressable>
-                </View>
-              ))}
+                );
+              })}
               {selectedConvo && messages.length === 0 && <Text style={styles.emptyText}>No messages.</Text>}
             </View>
           )}
@@ -513,4 +606,6 @@ const styles = StyleSheet.create({
   modalBtnPrimaryText: { fontFamily: "Inter_600SemiBold", fontSize: 15, color: "#fff" },
   selectItem: { padding: 10, borderRadius: 8, marginBottom: 4 },
   selectItemActive: { backgroundColor: "rgba(59,130,246,0.15)" },
+  adminMediaBtn: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 6, paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8, backgroundColor: "rgba(96,165,250,0.08)", alignSelf: "flex-start" },
+  adminMediaBtnText: { fontFamily: "Inter_500Medium", fontSize: 12, color: "#60a5fa" },
 });

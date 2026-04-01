@@ -1,11 +1,14 @@
 import { Feather } from "@expo/vector-icons";
 import { Audio } from "expo-av";
 import * as DocumentPicker from "expo-document-picker";
+import * as FileSystem from "expo-file-system/legacy";
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
+import * as MediaLibrary from "expo-media-library";
 import { router, useLocalSearchParams } from "expo-router";
+import * as Sharing from "expo-sharing";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -86,6 +89,37 @@ const tickStyles = StyleSheet.create({
   tick2: {},
 });
 
+async function downloadAndSave(
+  url: string,
+  fileName: string,
+  mediaType: "image" | "pdf" | "video"
+) {
+  try {
+    const ext = fileName.split(".").pop()?.toLowerCase() ?? (mediaType === "image" ? "jpg" : mediaType === "video" ? "mp4" : "pdf");
+    const localPath = `${FileSystem.cacheDirectory}sea_${Date.now()}.${ext}`;
+    const { uri } = await FileSystem.downloadAsync(url, localPath);
+
+    if (mediaType === "image" || mediaType === "video") {
+      const { status } = await MediaLibrary.requestPermissionsAsync();
+      if (status !== "granted") {
+        Alert.alert("Permission needed", "Allow access to save files to your gallery.");
+        return;
+      }
+      await MediaLibrary.saveToLibraryAsync(uri);
+      Alert.alert("Saved!", `${mediaType === "image" ? "Image" : "Video"} saved to your gallery.`);
+    } else {
+      const canShare = await Sharing.isAvailableAsync();
+      if (canShare) {
+        await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: "Save or share PDF" });
+      } else {
+        Alert.alert("Cannot share", "Sharing is not available on this device.");
+      }
+    }
+  } catch {
+    Alert.alert("Download failed", "Could not download the file. Please try again.");
+  }
+}
+
 function MessageBubble({
   msg,
   isMine,
@@ -95,6 +129,7 @@ function MessageBubble({
   apiBase: string;
 }) {
   const [playing, setPlaying] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const soundRef = useRef<Audio.Sound | null>(null);
 
   const playVoice = async () => {
@@ -144,6 +179,13 @@ function MessageBubble({
       ? `Attachment${rawFileName.includes(".") ? rawFileName.slice(rawFileName.lastIndexOf(".")) : ""}`
       : "Attachment";
 
+  const handleDownload = async (type: "image" | "pdf" | "video") => {
+    if (downloading) return;
+    setDownloading(true);
+    await downloadAndSave(mediaUrl, displayFileName, type);
+    setDownloading(false);
+  };
+
   return (
     <View style={[styles.bubbleRow, isMine && styles.bubbleRowMine]}>
       {msg.type === "text" && (
@@ -161,29 +203,38 @@ function MessageBubble({
       )}
 
       {msg.type === "image" && (
-        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia]}>
+        <Pressable
+          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia]}
+          onLongPress={() =>
+            Alert.alert("Image", "What would you like to do?", [
+              { text: "Save to Gallery", onPress: () => handleDownload("image") },
+              { text: "Cancel", style: "cancel" },
+            ])
+          }
+        >
           <Image source={{ uri: mediaUrl }} style={styles.msgImage} contentFit="cover" />
+          <Pressable
+            onPress={() => handleDownload("image")}
+            style={[styles.downloadOverlay, { right: 6, bottom: 30 }]}
+            hitSlop={6}
+          >
+            {downloading ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <Feather name="download" size={14} color="#fff" />
+            )}
+          </Pressable>
           <View style={styles.timeTick}>
             <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, { marginTop: 4 }]}>
               {formatTime(msg.timestamp)}
             </Text>
             <SeenTick isSeen={msg.isSeen} isMine={isMine} />
           </View>
-        </View>
+        </Pressable>
       )}
 
       {msg.type === "pdf" && (
-        <Pressable
-          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.pdfBubble]}
-          onPress={() => {
-            const fullUrl = mediaUrl.startsWith("http")
-              ? mediaUrl
-              : `https://${process.env.EXPO_PUBLIC_DOMAIN}${mediaUrl}`;
-            Linking.openURL(fullUrl).catch(() =>
-              Alert.alert("Cannot open", "Unable to open the file. Try a different viewer.")
-            );
-          }}
-        >
+        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.pdfBubble]}>
           <View style={styles.pdfRow}>
             <View style={[styles.pdfIconWrap, { backgroundColor: isMine ? "rgba(255,255,255,0.2)" : "#EEF0F8" }]}>
               <Feather name="file-text" size={22} color={isMine ? SEA.white : SEA.navyMid} />
@@ -196,11 +247,28 @@ function MessageBubble({
               >
                 {displayFileName}
               </Text>
-              <Text style={[styles.pdfSub, { color: isMine ? "rgba(255,255,255,0.7)" : SEA.textSecondary }]}>
-                Tap to open
-              </Text>
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 4 }}>
+                <Pressable
+                  onPress={() => Linking.openURL(mediaUrl).catch(() => Alert.alert("Cannot open", "Unable to open the file."))}
+                  style={styles.mediaBtnSmall}
+                >
+                  <Feather name="external-link" size={12} color={isMine ? "rgba(255,255,255,0.8)" : SEA.navyMid} />
+                  <Text style={[styles.mediaBtnSmallText, { color: isMine ? "rgba(255,255,255,0.8)" : SEA.navyMid }]}>Open</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => handleDownload("pdf")}
+                  style={styles.mediaBtnSmall}
+                  disabled={downloading}
+                >
+                  {downloading ? (
+                    <ActivityIndicator size="small" color={isMine ? "rgba(255,255,255,0.8)" : SEA.navyMid} />
+                  ) : (
+                    <Feather name="download" size={12} color={isMine ? "rgba(255,255,255,0.8)" : SEA.navyMid} />
+                  )}
+                  <Text style={[styles.mediaBtnSmallText, { color: isMine ? "rgba(255,255,255,0.8)" : SEA.navyMid }]}>Save</Text>
+                </Pressable>
+              </View>
             </View>
-            <Feather name="external-link" size={14} color={isMine ? "rgba(255,255,255,0.6)" : SEA.textSecondary} />
           </View>
           <View style={styles.timeTick}>
             <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
@@ -208,19 +276,20 @@ function MessageBubble({
             </Text>
             <SeenTick isSeen={msg.isSeen} isMine={isMine} />
           </View>
-        </Pressable>
+        </View>
       )}
 
       {msg.type === "video" && (
-        <Pressable
-          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia]}
-          onPress={() => Linking.openURL(mediaUrl).catch(() => Alert.alert("Cannot open", "Unable to play video."))}
-        >
-          <View style={styles.videoThumb}>
-            <View style={styles.videoPlayOverlay}>
-              <Feather name="play-circle" size={48} color="rgba(255,255,255,0.92)" />
+        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia]}>
+          <Pressable
+            onPress={() => Linking.openURL(mediaUrl).catch(() => Alert.alert("Cannot open", "Unable to play video."))}
+          >
+            <View style={styles.videoThumb}>
+              <View style={styles.videoPlayOverlay}>
+                <Feather name="play-circle" size={48} color="rgba(255,255,255,0.92)" />
+              </View>
             </View>
-          </View>
+          </Pressable>
           <View style={styles.pdfRow}>
             <View style={[styles.pdfIconWrap, { backgroundColor: isMine ? "rgba(255,255,255,0.2)" : "#EEF0F8" }]}>
               <Feather name="video" size={20} color={isMine ? SEA.white : SEA.navyMid} />
@@ -229,9 +298,27 @@ function MessageBubble({
               <Text style={[styles.pdfLabel, { color: isMine ? SEA.white : SEA.textPrimary }]} numberOfLines={1} ellipsizeMode="middle">
                 {displayFileName}
               </Text>
-              <Text style={[styles.pdfSub, { color: isMine ? "rgba(255,255,255,0.7)" : SEA.textSecondary }]}>
-                Tap to play video
-              </Text>
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 4 }}>
+                <Pressable
+                  onPress={() => Linking.openURL(mediaUrl).catch(() => Alert.alert("Cannot open", "Unable to play video."))}
+                  style={styles.mediaBtnSmall}
+                >
+                  <Feather name="play" size={12} color={isMine ? "rgba(255,255,255,0.8)" : SEA.navyMid} />
+                  <Text style={[styles.mediaBtnSmallText, { color: isMine ? "rgba(255,255,255,0.8)" : SEA.navyMid }]}>Play</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => handleDownload("video")}
+                  style={styles.mediaBtnSmall}
+                  disabled={downloading}
+                >
+                  {downloading ? (
+                    <ActivityIndicator size="small" color={isMine ? "rgba(255,255,255,0.8)" : SEA.navyMid} />
+                  ) : (
+                    <Feather name="download" size={12} color={isMine ? "rgba(255,255,255,0.8)" : SEA.navyMid} />
+                  )}
+                  <Text style={[styles.mediaBtnSmallText, { color: isMine ? "rgba(255,255,255,0.8)" : SEA.navyMid }]}>Save</Text>
+                </Pressable>
+              </View>
             </View>
           </View>
           <View style={styles.timeTick}>
@@ -240,7 +327,7 @@ function MessageBubble({
             </Text>
             <SeenTick isSeen={msg.isSeen} isMine={isMine} />
           </View>
-        </Pressable>
+        </View>
       )}
 
       {msg.type === "voice" && (
@@ -807,5 +894,17 @@ const styles = StyleSheet.create({
   sendBtn: {
     width: 42, height: 42, borderRadius: 21, backgroundColor: SEA.navyMid,
     alignItems: "center", justifyContent: "center", marginBottom: 2,
+  },
+  downloadOverlay: {
+    position: "absolute", width: 26, height: 26, borderRadius: 13,
+    backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center",
+  },
+  mediaBtnSmall: {
+    flexDirection: "row", alignItems: "center", gap: 4,
+    paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8,
+    backgroundColor: "rgba(0,0,0,0.08)",
+  },
+  mediaBtnSmallText: {
+    fontFamily: "Inter_500Medium", fontSize: 11,
   },
 });

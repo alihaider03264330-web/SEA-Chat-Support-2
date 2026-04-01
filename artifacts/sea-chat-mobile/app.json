@@ -63,6 +63,14 @@
         {
           "iCloudContainerEnvironment": "Production"
         }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Allow SEA Chat to save files to your gallery.",
+          "savePhotosPermission": "Allow SEA Chat to save photos to your gallery.",
+          "isAccessMediaLocationEnabled": true
+        }
       ]
     ],
     "experiments": {
