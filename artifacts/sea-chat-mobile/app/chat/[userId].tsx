@@ -13,10 +13,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ActivityIndicator,
   Alert,
+  Dimensions,
   FlatList,
   Linking,
+  Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -130,7 +133,10 @@ function MessageBubble({
 }) {
   const [playing, setPlaying] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const soundRef = useRef<Audio.Sound | null>(null);
+  const screenW = Dimensions.get("window").width;
+  const screenH = Dimensions.get("window").height;
 
   const playVoice = async () => {
     try {
@@ -203,34 +209,55 @@ function MessageBubble({
       )}
 
       {msg.type === "image" && (
-        <Pressable
-          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia]}
-          onLongPress={() =>
-            Alert.alert("Image", "What would you like to do?", [
-              { text: "Save to Gallery", onPress: () => handleDownload("image") },
-              { text: "Cancel", style: "cancel" },
-            ])
-          }
-        >
-          <Image source={{ uri: mediaUrl }} style={styles.msgImage} contentFit="cover" />
+        <>
           <Pressable
-            onPress={() => handleDownload("image")}
-            style={[styles.downloadOverlay, { right: 6, bottom: 30 }]}
-            hitSlop={6}
+            style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia]}
+            onPress={() => setFullscreen(true)}
+            onLongPress={() =>
+              Alert.alert("Image", "What would you like to do?", [
+                { text: "View Fullscreen", onPress: () => setFullscreen(true) },
+                { text: "Save to Gallery", onPress: () => handleDownload("image") },
+                { text: "Cancel", style: "cancel" },
+              ])
+            }
           >
-            {downloading ? (
-              <ActivityIndicator size="small" color="#fff" />
-            ) : (
-              <Feather name="download" size={14} color="#fff" />
-            )}
+            <Image source={{ uri: mediaUrl }} style={styles.msgImage} contentFit="cover" />
+            <Pressable
+              onPress={() => handleDownload("image")}
+              style={[styles.downloadOverlay, { right: 6, bottom: 30 }]}
+              hitSlop={6}
+            >
+              {downloading ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <Feather name="download" size={14} color="#fff" />
+              )}
+            </Pressable>
+            <View style={styles.timeTick}>
+              <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, { marginTop: 4 }]}>
+                {formatTime(msg.timestamp)}
+              </Text>
+              <SeenTick isSeen={msg.isSeen} isMine={isMine} />
+            </View>
           </Pressable>
-          <View style={styles.timeTick}>
-            <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, { marginTop: 4 }]}>
-              {formatTime(msg.timestamp)}
-            </Text>
-            <SeenTick isSeen={msg.isSeen} isMine={isMine} />
-          </View>
-        </Pressable>
+          <Modal visible={fullscreen} transparent animationType="fade" onRequestClose={() => setFullscreen(false)}>
+            <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.97)", justifyContent: "center", alignItems: "center" }}>
+              <Pressable style={{ position: "absolute", top: 48, right: 20, zIndex: 10, padding: 10, backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 24 }} onPress={() => setFullscreen(false)}>
+                <Feather name="x" size={24} color="#fff" />
+              </Pressable>
+              <Pressable style={{ position: "absolute", top: 48, left: 20, zIndex: 10, padding: 10, backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 24 }} onPress={() => handleDownload("image")}>
+                {downloading ? <ActivityIndicator size="small" color="#fff" /> : <Feather name="download" size={24} color="#fff" />}
+              </Pressable>
+              <ScrollView
+                maximumZoomScale={4}
+                minimumZoomScale={1}
+                contentContainerStyle={{ flex: 1, justifyContent: "center", alignItems: "center" }}
+              >
+                <Image source={{ uri: mediaUrl }} style={{ width: screenW, height: screenH * 0.85 }} contentFit="contain" />
+              </ScrollView>
+            </View>
+          </Modal>
+        </>
       )}
 
       {msg.type === "pdf" && (

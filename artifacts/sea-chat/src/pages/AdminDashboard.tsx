@@ -6,7 +6,7 @@ import {
 } from "@/lib/adminApi";
 
 type User = { id: number; username: string; displayName: string; role: string; createdAt: string };
-type Message = { id: number; sender: string; receiver: string; message: string; type: string; timestamp: string };
+type Message = { id: number; sender: string; receiver: string; message: string; type: string; timestamp: string; fileName: string | null };
 type Contact = { id: number; username: string; contactUsername: string };
 type Conversation = { user1: string; user2: string; lastMessage: string; lastTime: string; count: number };
 type Tab = "users" | "contacts" | "conversations" | "messages";
@@ -77,8 +77,8 @@ export default function AdminDashboard({ adminUser, onLogout }: { adminUser: str
     setLoading(true);
     const load = async () => {
       try {
-        if (tab === "users") await fetchUsers();
-        else if (tab === "contacts") { await fetchUsers(); await fetchContacts(); }
+        await fetchUsers();
+        if (tab === "contacts") { await fetchContacts(); }
         else if (tab === "conversations") await fetchConversations();
         else if (tab === "messages" && selectedConvo) {
           const msgs = await getAdminMessages(selectedConvo.user1, selectedConvo.user2);
@@ -145,6 +145,78 @@ export default function AdminDashboard({ adminUser, onLogout }: { adminUser: str
   }
 
   function handleLogout() { clearAdminAuth(); onLogout(); }
+
+  function getDisplayName(username: string): string {
+    const found = users.find(u => u.username === username);
+    return found ? found.displayName : username;
+  }
+
+  function getMediaUrl(url: string): string {
+    if (url.startsWith("http")) return url;
+    return url;
+  }
+
+  function AdminMediaPreview({ msg }: { msg: Message }) {
+    const url = getMediaUrl(msg.message);
+    const fileName = msg.fileName || url.split("/").pop() || "file";
+    if (msg.type === "image") {
+      return (
+        <div style={{ marginTop: 6 }}>
+          <a href={url} target="_blank" rel="noreferrer">
+            <img src={url} alt="attachment" style={{ maxWidth: 320, maxHeight: 240, borderRadius: 8, display: "block", border: "1px solid #334155", cursor: "pointer" }} />
+          </a>
+          <a href={url} download={fileName} style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 6, color: "#60a5fa", fontSize: 12, textDecoration: "none" }}>
+            ⬇ Download Image
+          </a>
+        </div>
+      );
+    }
+    if (msg.type === "video") {
+      return (
+        <div style={{ marginTop: 6 }}>
+          <video controls style={{ maxWidth: 360, maxHeight: 240, borderRadius: 8, display: "block", border: "1px solid #334155", background: "#000" }}>
+            <source src={url} />
+            Your browser does not support video playback.
+          </video>
+          <a href={url} download={fileName} style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 6, color: "#60a5fa", fontSize: 12, textDecoration: "none" }}>
+            ⬇ Download Video
+          </a>
+        </div>
+      );
+    }
+    if (msg.type === "pdf") {
+      return (
+        <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, background: "#0f172a", borderRadius: 8, padding: "8px 12px", border: "1px solid #334155" }}>
+            <span style={{ fontSize: 20 }}>📄</span>
+            <span style={{ color: "#e2e8f0", fontSize: 13, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fileName}</span>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <a href={url} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "#a78bfa", fontSize: 12, textDecoration: "none", background: "#1e293b", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px" }}>
+              👁 View PDF
+            </a>
+            <a href={url} download={fileName} style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "#60a5fa", fontSize: 12, textDecoration: "none", background: "#1e293b", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px" }}>
+              ⬇ Download PDF
+            </a>
+          </div>
+        </div>
+      );
+    }
+    if (msg.type === "voice") {
+      return (
+        <div style={{ marginTop: 6 }}>
+          <audio controls style={{ maxWidth: 280, display: "block" }}>
+            <source src={url} />
+            Your browser does not support audio playback.
+          </audio>
+          <a href={url} download={fileName} style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 4, color: "#60a5fa", fontSize: 12, textDecoration: "none" }}>
+            ⬇ Download Audio
+          </a>
+        </div>
+      );
+    }
+    return <a href={url} target="_blank" rel="noreferrer" style={{ color: "#60a5fa" }}>📎 View File</a>;
+  }
 
   const tabs: { key: Tab; label: string; icon: string }[] = [
     { key: "users", label: "Users", icon: "👥" },
@@ -307,20 +379,28 @@ export default function AdminDashboard({ adminUser, onLogout }: { adminUser: str
           <div>
             <h2 style={{ margin: "0 0 16px", fontSize: 18, fontWeight: 700 }}>All Conversations ({conversations.length})</h2>
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {conversations.map((convo, i) => (
-                <div key={i} style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: 12, padding: "14px 18px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 15 }}>
-                      <span style={{ color: "#60a5fa" }}>@{convo.user1}</span>
-                      <span style={{ color: "#94a3b8", margin: "0 8px" }}>↔</span>
-                      <span style={{ color: "#34d399" }}>@{convo.user2}</span>
+              {conversations.map((convo, i) => {
+                const name1 = getDisplayName(convo.user1);
+                const name2 = getDisplayName(convo.user2);
+                const isMedia = convo.lastMessage.includes("/api/media/");
+                const previewText = isMedia ? "📎 Media attachment" : convo.lastMessage;
+                return (
+                  <div key={i} style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: 12, padding: "14px 18px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 15 }}>
+                        <span style={{ color: "#60a5fa" }}>{name1}</span>
+                        <span style={{ color: "#94a3b8", fontSize: 12, margin: "0 4px" }}>(@{convo.user1})</span>
+                        <span style={{ color: "#94a3b8", margin: "0 6px" }}>↔</span>
+                        <span style={{ color: "#34d399" }}>{name2}</span>
+                        <span style={{ color: "#94a3b8", fontSize: 12, margin: "0 4px" }}>(@{convo.user2})</span>
+                      </div>
+                      <div style={{ color: "#94a3b8", fontSize: 13, marginTop: 4, maxWidth: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{previewText}</div>
+                      <div style={{ color: "#475569", fontSize: 12, marginTop: 2 }}>{convo.count} messages · {new Date(convo.lastTime).toLocaleString()}</div>
                     </div>
-                    <div style={{ color: "#94a3b8", fontSize: 13, marginTop: 4, maxWidth: 400, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{convo.lastMessage}</div>
-                    <div style={{ color: "#475569", fontSize: 12, marginTop: 2 }}>{convo.count} messages · {new Date(convo.lastTime).toLocaleString()}</div>
+                    <button style={btnPrimary} onClick={() => { setSelectedConvo(convo); setTab("messages"); }}>View Messages</button>
                   </div>
-                  <button style={btnPrimary} onClick={() => { setSelectedConvo(convo); setTab("messages"); }}>View Messages</button>
-                </div>
-              ))}
+                );
+              })}
               {conversations.length === 0 && <div style={{ padding: 32, textAlign: "center", color: "#475569" }}>No conversations yet.</div>}
             </div>
           </div>
@@ -333,9 +413,11 @@ export default function AdminDashboard({ adminUser, onLogout }: { adminUser: str
               <button style={btnSecondary} onClick={() => { setTab("conversations"); setSelectedConvo(null); }}>← Back</button>
               {selectedConvo && (
                 <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
-                  <span style={{ color: "#60a5fa" }}>@{selectedConvo.user1}</span>
+                  <span style={{ color: "#60a5fa" }}>{getDisplayName(selectedConvo.user1)}</span>
+                  <span style={{ color: "#94a3b8", fontSize: 13, fontWeight: 400, margin: "0 4px" }}>(@{selectedConvo.user1})</span>
                   <span style={{ color: "#94a3b8", margin: "0 8px" }}>↔</span>
-                  <span style={{ color: "#34d399" }}>@{selectedConvo.user2}</span>
+                  <span style={{ color: "#34d399" }}>{getDisplayName(selectedConvo.user2)}</span>
+                  <span style={{ color: "#94a3b8", fontSize: 13, fontWeight: 400, margin: "0 4px" }}>(@{selectedConvo.user2})</span>
                 </h2>
               )}
               {!selectedConvo && <h2 style={{ margin: 0 }}>Select a conversation first</h2>}
@@ -345,14 +427,17 @@ export default function AdminDashboard({ adminUser, onLogout }: { adminUser: str
                 {messages.map(msg => (
                   <div key={msg.id} style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: 10, padding: "12px 16px", display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
                     <div style={{ flex: 1 }}>
-                      <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 4 }}>
-                        <span style={{ color: "#60a5fa", fontWeight: 600, fontSize: 13 }}>@{msg.sender}</span>
-                        <span style={{ color: "#475569", fontSize: 11 }}>→ @{msg.receiver}</span>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 4, flexWrap: "wrap" }}>
+                        <span style={{ color: "#60a5fa", fontWeight: 700, fontSize: 13 }}>{getDisplayName(msg.sender)}</span>
+                        <span style={{ color: "#94a3b8", fontSize: 11 }}>(@{msg.sender})</span>
+                        <span style={{ color: "#475569", fontSize: 11 }}>→</span>
+                        <span style={{ color: "#34d399", fontWeight: 700, fontSize: 13 }}>{getDisplayName(msg.receiver)}</span>
+                        <span style={{ color: "#94a3b8", fontSize: 11 }}>(@{msg.receiver})</span>
                         <span style={{ background: "#334155", borderRadius: 4, padding: "1px 6px", fontSize: 11, color: "#94a3b8" }}>{msg.type}</span>
                         <span style={{ color: "#475569", fontSize: 11 }}>{new Date(msg.timestamp).toLocaleString()}</span>
                       </div>
                       <div style={{ color: "#e2e8f0", fontSize: 14, wordBreak: "break-word" }}>
-                        {msg.type === "text" ? msg.message : <a href={msg.message} target="_blank" rel="noreferrer" style={{ color: "#60a5fa" }}>📎 View File</a>}
+                        {msg.type === "text" ? msg.message : <AdminMediaPreview msg={msg} />}
                       </div>
                     </div>
                     <button style={{ ...btnDanger, marginLeft: 12, flexShrink: 0 }} onClick={() => handleDeleteMessage(msg.id)}>Delete</button>

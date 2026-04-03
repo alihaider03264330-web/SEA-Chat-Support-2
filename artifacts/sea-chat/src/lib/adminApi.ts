@@ -67,7 +67,7 @@ export async function getAdminMessages(user1?: string, user2?: string) {
   const params = new URLSearchParams();
   if (user1) params.set("user1", user1);
   if (user2) params.set("user2", user2);
-  return adminFetch<{ id: number; sender: string; receiver: string; message: string; type: string; timestamp: string }[]>(
+  return adminFetch<{ id: number; sender: string; receiver: string; message: string; type: string; timestamp: string; fileName: string | null }[]>(
     `/messages?${params.toString()}`
   );
 }
