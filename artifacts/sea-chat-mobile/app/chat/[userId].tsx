@@ -27,14 +27,16 @@ import {
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { io, type Socket } from "socket.io-client";
+import { onValue, push, ref, update } from "firebase/database";
 
 import SEA from "@/constants/colors";
+import { getChatId, rtdb } from "@/lib/firebase";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNotifications } from "@/contexts/NotificationContext";
 
 interface Message {
-  id: number;
+  id: string;
+  dbId?: number | null;
   sender: string;
   receiver: string;
   message: string;
@@ -429,57 +431,6 @@ export default function ChatScreen() {
   const [recording, setRecording] = useState<Audio.Recording | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const inputRef = useRef<TextInput>(null);
-  const socketRef = useRef<Socket | null>(null);
-  const hasMarkedSeenRef = useRef(false);
-
-  // Mark received messages as seen via REST + socket (dual-path for maximum reliability)
-  const markMessagesSeenViaApi = useCallback(async (msgs: Message[]) => {
-    if (!user || !token) return;
-    const unseenIds = msgs
-      .filter((m) => String(m.sender) === String(userId) && String(m.receiver) === String(user.id) && !m.isSeen)
-      .map((m) => m.id);
-    if (unseenIds.length === 0) return;
-
-    const viewerId = String(user.id);
-
-    // Path 1: REST API — persists to DB and emits messages_seen to sender via server socket
-    try {
-      await fetch(`${apiBase}/messages/mark-seen`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ messageIds: unseenIds, viewerId }),
-      });
-    } catch (err) {
-      console.warn("mark-seen REST failed:", err);
-    }
-
-    // Path 2: Socket — direct fast-path to notify sender immediately
-    if (socketRef.current?.connected) {
-      socketRef.current.emit("mark_seen", { messageIds: unseenIds, viewerId });
-    }
-
-    // Optimistically update local state so the receiver's UI reflects the read state
-    const idSet = new Set(unseenIds);
-    setMessages((prev) => prev.map((m) => (idSet.has(m.id) ? { ...m, isSeen: true } : m)));
-  }, [apiBase, user, token, userId]);
-
-  const fetchMessages = useCallback(async () => {
-    if (!user || !token) return;
-    try {
-      const res = await fetch(
-        `${apiBase}/messages?sender=${user.id}&receiver=${userId}`,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      if (!res.ok) return;
-      const data: Message[] = await res.json();
-      const reversed = data.reverse();
-      setMessages(reversed);
-      // Mark all received messages as seen immediately after load
-      hasMarkedSeenRef.current = false;
-      await markMessagesSeenViaApi(reversed);
-      hasMarkedSeenRef.current = true;
-    } catch {}
-  }, [apiBase, user, token, userId, markMessagesSeenViaApi]);
 
   useEffect(() => {
     if (!userId) return;
@@ -493,65 +444,64 @@ export default function ChatScreen() {
       router.replace("/");
       return;
     }
+    if (!userId) return;
 
-    fetchMessages();
+    const chatId = getChatId(String(user.id), String(userId));
+    const messagesRef = ref(rtdb, `/chats/${chatId}/messages`);
+    setConnected(false);
 
-    const serverUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
-    const socket = io(serverUrl, {
-      path: "/api/socket.io",
-      transports: ["websocket"],
-      reconnection: true,
-      reconnectionDelay: 1000,
-      reconnectionAttempts: 10,
-    });
-    socketRef.current = socket;
-
-    socket.on("connect", () => {
+    const unsubscribe = onValue(messagesRef, (snapshot) => {
       setConnected(true);
-      socket.emit("join", String(user.id));
-    });
+      const data = snapshot.val() as Record<string, any> | null;
+      if (!data) {
+        setMessages([]);
+        return;
+      }
 
-    socket.on("disconnect", () => { setConnected(false); });
+      const msgs: Message[] = Object.entries(data)
+        .map(([key, val]) => ({
+          id: key,
+          dbId: val.dbId ?? null,
+          sender: String(val.sender),
+          receiver: String(val.receiver),
+          message: val.message as string,
+          type: val.type as Message["type"],
+          fileName: val.fileName ?? null,
+          isSeen: val.isSeen ?? false,
+          timestamp: val.timestamp as string,
+        }))
+        .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
+        .reverse();
 
-    socket.on("new_message", async (msg: Message) => {
-      const isRelevant =
-        (String(msg.sender) === String(user.id) && String(msg.receiver) === String(userId)) ||
-        (String(msg.sender) === String(userId) && String(msg.receiver) === String(user.id));
-      if (!isRelevant) return;
+      setMessages(msgs);
 
-      setMessages((prev) => {
-        if (prev.some((m) => m.id === msg.id)) return prev;
-        return [msg, ...prev];
-      });
+      // Mark messages from the other person as seen in Firebase RTDB + REST API
+      const unseenFromOther = msgs.filter(
+        (m) => String(m.sender) === String(userId) && String(m.receiver) === String(user.id) && !m.isSeen
+      );
+      if (unseenFromOther.length > 0) {
+        const rtdbUpdates: Record<string, boolean> = {};
+        unseenFromOther.forEach((m) => {
+          rtdbUpdates[`/chats/${chatId}/messages/${m.id}/isSeen`] = true;
+        });
+        update(ref(rtdb), rtdbUpdates).catch(() => {});
 
-      // If the message is from the other person, mark it as seen immediately (dual-path)
-      if (String(msg.sender) === String(userId) && String(msg.receiver) === String(user.id)) {
-        const viewerId = String(user.id);
-        // Path 1: REST (persists to DB + notifies sender via server socket)
-        fetch(`${apiBase}/messages/mark-seen`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ messageIds: [msg.id], viewerId }),
-        }).catch((err) => console.warn("inline mark-seen REST failed:", err));
-        // Path 2: Socket (faster direct notification to sender)
-        if (socket.connected) {
-          socket.emit("mark_seen", { messageIds: [msg.id], viewerId });
+        const dbIds = unseenFromOther.map((m) => m.dbId).filter(Boolean) as number[];
+        if (dbIds.length > 0) {
+          fetch(`${apiBase}/messages/mark-seen`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ messageIds: dbIds, viewerId: String(user.id) }),
+          }).catch(() => {});
         }
-        setMessages((prev) => prev.map((m) => m.id === msg.id ? { ...m, isSeen: true } : m));
       }
     });
 
-    // When the sender sees that the receiver has read their messages, update ticks
-    socket.on("messages_seen", ({ ids }: { ids: number[] }) => {
-      const idSet = new Set(ids);
-      setMessages((prev) => prev.map((m) => (idSet.has(m.id) ? { ...m, isSeen: true } : m)));
-    });
-
     return () => {
-      socket.disconnect();
-      socketRef.current = null;
+      unsubscribe();
+      setConnected(false);
     };
-  }, [fetchMessages, token, user, userId, apiBase]);
+  }, [token, user, userId, apiBase]);
 
   const sendText = async () => {
     if (!text.trim() || !user) return;
@@ -559,11 +509,32 @@ export default function ChatScreen() {
     setText("");
     setSending(true);
     try {
-      await fetch(`${apiBase}/messages`, {
+      const chatId = getChatId(String(user.id), String(userId));
+      const timestamp = new Date().toISOString();
+
+      // 1. Write to Firebase Realtime Database for live delivery
+      const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), {
+        sender: String(user.id),
+        receiver: String(userId),
+        message: msg,
+        type: "text",
+        fileName: null,
+        isSeen: false,
+        timestamp,
+      });
+
+      // 2. Call existing API for push notification + admin panel record
+      fetch(`${apiBase}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ sender: String(user.id), receiver: userId, message: msg, type: "text" }),
-      });
+      }).then(async (res) => {
+        if (res.ok && newMsgRef.key) {
+          const apiMsg = await res.json();
+          update(ref(rtdb, `/chats/${chatId}/messages/${newMsgRef.key}`), { dbId: apiMsg.id }).catch(() => {});
+        }
+      }).catch(() => {});
+
       inputRef.current?.focus();
     } catch {
     } finally {
@@ -594,7 +565,22 @@ export default function ChatScreen() {
       // Prefer the client-supplied name (always the original filename from the picker).
       // Fallback to what the server echoes back in case the client name is missing.
       const resolvedFileName = name || serverFileName || null;
-      await fetch(`${apiBase}/messages`, {
+      const chatId = getChatId(String(user.id), String(userId));
+      const timestamp = new Date().toISOString();
+
+      // 1. Write to Firebase Realtime Database for live delivery
+      const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), {
+        sender: String(user.id),
+        receiver: String(userId),
+        message: url,
+        type: fileType,
+        fileName: resolvedFileName,
+        isSeen: false,
+        timestamp,
+      });
+
+      // 2. Call existing API for push notification + admin panel record
+      fetch(`${apiBase}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
@@ -604,7 +590,12 @@ export default function ChatScreen() {
           type: fileType,
           fileName: resolvedFileName,
         }),
-      });
+      }).then(async (res) => {
+        if (res.ok && newMsgRef.key) {
+          const apiMsg = await res.json();
+          update(ref(rtdb, `/chats/${chatId}/messages/${newMsgRef.key}`), { dbId: apiMsg.id }).catch(() => {});
+        }
+      }).catch(() => {});
     } catch {
       Alert.alert("Upload failed", "Could not send file. Please try again.");
     } finally {
