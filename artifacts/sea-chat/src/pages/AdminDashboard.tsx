@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import {
   getAdminUsers, createAdminUser, updateAdminUser, deleteAdminUser,
   getAdminMessages, deleteAdminMessage, getAdminContacts, assignContact,
-  removeContact, getConversations, clearAdminAuth
+  removeContact, getConversations, clearConversation, clearAdminAuth
 } from "@/lib/adminApi";
 
 type User = { id: number; username: string; displayName: string; role: string; createdAt: string };
@@ -125,6 +125,17 @@ export default function AdminDashboard({ adminUser, onLogout }: { adminUser: str
     try {
       await deleteAdminMessage(id);
       setMessages(prev => prev.filter(m => m.id !== id));
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : "Error"); }
+  }
+
+  async function handleClearConversation(user1: string, user2: string) {
+    const name1 = getDisplayName(user1);
+    const name2 = getDisplayName(user2);
+    if (!confirm(`Delete ALL messages between ${name1} and ${name2}? This cannot be undone.`)) return;
+    try {
+      await clearConversation(user1, user2);
+      setMessages([]);
+      await fetchConversations();
     } catch (e: unknown) { setError(e instanceof Error ? e.message : "Error"); }
   }
 
@@ -415,7 +426,10 @@ export default function AdminDashboard({ adminUser, onLogout }: { adminUser: str
                       <div style={{ color: "#94a3b8", fontSize: 13, marginTop: 4, maxWidth: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{previewText}</div>
                       <div style={{ color: "#475569", fontSize: 12, marginTop: 2 }}>{convo.count} messages · {new Date(convo.lastTime).toLocaleString()}</div>
                     </div>
-                    <button style={btnPrimary} onClick={() => { setSelectedConvo(convo); setTab("messages"); }}>View Messages</button>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button style={btnPrimary} onClick={() => { setSelectedConvo(convo); setTab("messages"); }}>View Messages</button>
+                      <button style={btnDanger} onClick={() => handleClearConversation(convo.user1, convo.user2)}>Clear</button>
+                    </div>
                   </div>
                 );
               })}

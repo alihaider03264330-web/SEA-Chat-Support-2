@@ -1,7 +1,10 @@
 import { createServer } from "http";
 import app from "./app";
-import { initSocket } from "./socket";
+import { initSocket, getSocket } from "./socket";
 import { logger } from "./lib/logger";
+import { db } from "@workspace/db";
+import { messagesTable } from "@workspace/db/schema";
+import { lt } from "drizzle-orm";
 
 const rawPort = process.env["PORT"];
 
@@ -23,3 +26,31 @@ initSocket(httpServer);
 httpServer.listen(port, () => {
   logger.info({ port }, "Server listening");
 });
+
+const EXPIRY_MS = 72 * 60 * 60 * 1000;
+
+async function runAutoExpiry() {
+  try {
+    const cutoff = new Date(Date.now() - EXPIRY_MS);
+    const expired = await db
+      .delete(messagesTable)
+      .where(lt(messagesTable.timestamp, cutoff))
+      .returning();
+    if (expired.length > 0) {
+      logger.info({ count: expired.length }, "Auto-expired messages older than 72h");
+      const io = getSocket();
+      if (io) {
+        for (const msg of expired) {
+          const payload = { id: msg.id, sender: msg.sender, receiver: msg.receiver };
+          io.to(`user:${msg.sender}`).emit("message_deleted", payload);
+          io.to(`user:${msg.receiver}`).emit("message_deleted", payload);
+        }
+      }
+    }
+  } catch (err) {
+    logger.error({ err }, "Auto-expiry scheduler error");
+  }
+}
+
+setTimeout(runAutoExpiry, 30_000);
+setInterval(runAutoExpiry, 60 * 60 * 1000);

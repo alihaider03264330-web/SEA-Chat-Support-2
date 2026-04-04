@@ -4,6 +4,7 @@ import { usersTable, messagesTable, userContactsTable } from "@workspace/db/sche
 import { eq, and, or, desc } from "drizzle-orm";
 import crypto from "crypto";
 import { adminAuth, verifyAdminLogin } from "../middleware/adminAuth";
+import { getSocket } from "../socket";
 
 const router = Router();
 
@@ -150,6 +151,13 @@ router.delete("/messages/:id", adminAuth, async (req, res) => {
     if (deleted.length === 0) {
       return res.status(404).json({ error: "Message not found" });
     }
+    const msg = deleted[0];
+    const io = getSocket();
+    if (io) {
+      const payload = { id, sender: msg.sender, receiver: msg.receiver };
+      io.to(`user:${msg.sender}`).emit("message_deleted", payload);
+      io.to(`user:${msg.receiver}`).emit("message_deleted", payload);
+    }
     return res.json({ success: true });
   } catch (err) {
     console.error("Delete message error:", err);
@@ -167,6 +175,11 @@ router.delete("/conversations", adminAuth, async (req, res) => {
         and(eq(messagesTable.sender, user2), eq(messagesTable.receiver, user1))
       )
     );
+    const io = getSocket();
+    if (io) {
+      io.to(`user:${user1}`).emit("conversation_cleared", { user1, user2 });
+      io.to(`user:${user2}`).emit("conversation_cleared", { user1, user2 });
+    }
     return res.json({ success: true });
   } catch (err) {
     console.error("Delete conversation error:", err);

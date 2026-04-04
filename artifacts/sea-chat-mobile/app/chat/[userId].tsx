@@ -29,7 +29,8 @@ import {
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { onValue, push, ref, update } from "firebase/database";
+import { onValue, push, ref, remove, update } from "firebase/database";
+import { io as socketIO } from "socket.io-client";
 import {
   enqueueUpload,
   dequeueUpload,
@@ -616,6 +617,43 @@ export default function ChatScreen() {
     });
     return () => sub.remove();
   }, [processUploadQueue]);
+
+  const currentMessagesRef = useRef<Message[]>([]);
+  useEffect(() => {
+    currentMessagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
+    if (!user || !userId) return;
+    const socketUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
+    const socket = socketIO(socketUrl, {
+      path: "/api/socket.io",
+      transports: ["websocket", "polling"],
+      reconnection: true,
+      reconnectionDelay: 2000,
+    });
+    socket.on("connect", () => {
+      socket.emit("join", String(user.id));
+    });
+    socket.on("message_deleted", ({ id: dbId }: { id: number }) => {
+      const msg = currentMessagesRef.current.find((m) => m.dbId === dbId);
+      if (msg) {
+        const chatId = getChatId(String(user.id), String(userId));
+        remove(ref(rtdb, `/chats/${chatId}/messages/${msg.id}`)).catch(() => {});
+      }
+    });
+    socket.on("conversation_cleared", ({ user1, user2 }: { user1: string; user2: string }) => {
+      const myId = String(user.id);
+      const otherId = String(userId);
+      const isOurs =
+        (user1 === myId && user2 === otherId) || (user1 === otherId && user2 === myId);
+      if (isOurs) {
+        const chatId = getChatId(myId, otherId);
+        remove(ref(rtdb, `/chats/${chatId}/messages`)).catch(() => {});
+      }
+    });
+    return () => { socket.disconnect(); };
+  }, [user, userId]);
 
   const sendText = async () => {
     if (!text.trim() || !user) return;

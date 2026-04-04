@@ -10,6 +10,7 @@ interface Message {
   receiver: string;
   message: string;
   type: "text" | "image" | "pdf" | "voice";
+  fileName: string | null;
   timestamp: string;
 }
 
@@ -77,6 +78,20 @@ export default function ChatScreen({ currentUser, targetUser, onBack }: ChatScre
       }
     };
 
+    const handleMessageDeleted = ({ id: deletedId }: { id: number }) => {
+      setMessages((prev) => prev.filter((m) => m.id !== deletedId));
+    };
+
+    const handleConversationCleared = ({ user1, user2 }: { user1: string; user2: string }) => {
+      const cu = currentUser.username;
+      const tu = targetUser.username;
+      const cid = String(currentUser.id);
+      const tid = String(targetUser.id);
+      const involvesMe = user1 === cu || user1 === cid || user2 === cu || user2 === cid;
+      const involvesTarget = user1 === tu || user1 === tid || user2 === tu || user2 === tid;
+      if (involvesMe && involvesTarget) setMessages([]);
+    };
+
     if (socket.connected) {
       handleConnect();
     }
@@ -84,11 +99,15 @@ export default function ChatScreen({ currentUser, targetUser, onBack }: ChatScre
     socket.on("connect", handleConnect);
     socket.on("disconnect", handleDisconnect);
     socket.on("new_message", handleNewMessage);
+    socket.on("message_deleted", handleMessageDeleted);
+    socket.on("conversation_cleared", handleConversationCleared);
 
     return () => {
       socket.off("connect", handleConnect);
       socket.off("disconnect", handleDisconnect);
       socket.off("new_message", handleNewMessage);
+      socket.off("message_deleted", handleMessageDeleted);
+      socket.off("conversation_cleared", handleConversationCleared);
     };
   }, [fetchMessages, currentUser.username, targetUser.username]);
 
@@ -250,13 +269,13 @@ export default function ChatScreen({ currentUser, targetUser, onBack }: ChatScre
                 )}
                 {msg.type === "pdf" && (
                   <a
-                    href={`${BASE}${msg.message}`}
+                    href={`${BASE}${msg.message}?download=1&name=${encodeURIComponent(msg.fileName || "document.pdf")}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className={`flex items-center gap-2 text-sm underline ${isMe ? "text-blue-200" : "text-blue-600"}`}
                   >
                     <FileText size={16} />
-                    <span>PDF Document</span>
+                    <span>{msg.fileName || "PDF Document"}</span>
                     <Download size={14} />
                   </a>
                 )}

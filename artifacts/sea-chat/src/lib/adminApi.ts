@@ -91,3 +91,7 @@ export async function removeContact(id: number) {
 export async function getConversations() {
   return adminFetch<{ user1: string; user2: string; lastMessage: string; lastTime: string; count: number }[]>("/conversations");
 }
+
+export async function clearConversation(user1: string, user2: string) {
+  return adminFetch(`/conversations?user1=${encodeURIComponent(user1)}&user2=${encodeURIComponent(user2)}`, { method: "DELETE" });
+}
