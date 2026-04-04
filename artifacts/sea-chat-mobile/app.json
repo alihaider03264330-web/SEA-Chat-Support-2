@@ -83,10 +83,6 @@
       "reactCompiler": true
     },
     "owner": "seachat",
-    "extra": {
-      "eas": {
-        "projectId": "aa61743a-46c3-4283-8731-e2ea168a19d4"
-      }
-    }
+    "extra": {}
   }
 }
