@@ -6,19 +6,20 @@
 - **Platform**: Android
 - **Profile**: preview
 - **Build Type**: APK
-- **Status**: Queued / In Progress (submitted successfully)
+- **Status**: finished (SUCCESS)
 - **Version**: 1.2.0
 - **SDK Version**: 54.0.0
 - **Account**: seachat
-- **Submitted**: 4/4/2026
+- **Started**: 4/4/2026, 12:18:28 PM
+- **Finished**: 4/4/2026, 12:33:52 PM
 
 ## Build Links
 
+**APK Direct Download:**
+https://expo.dev/artifacts/eas/5YsFvitdr1p1zmxUMnKUbx.apk
+
 **Build Dashboard / Logs:**
 https://expo.dev/accounts/seachat/projects/sea-chat-mobile/builds/2846a609-c99e-4178-bfbc-0f7569e4c25b
-
-**APK Download URL (available once build finishes):**
-Check the dashboard above for the download link once the build completes.
 
 ## Steps Performed to Enable This Build
 
