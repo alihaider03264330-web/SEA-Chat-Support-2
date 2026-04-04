@@ -146,26 +146,40 @@ export default function AdminDashboard({ adminUser, onLogout }: { adminUser: str
 
   function handleLogout() { clearAdminAuth(); onLogout(); }
 
-  function getDisplayName(username: string): string {
-    const found = users.find(u => u.username === username);
-    return found ? found.displayName : username;
+  function getDisplayName(identifier: string): string {
+    const found = users.find(u => u.username === identifier || String(u.id) === identifier);
+    return found ? found.displayName : identifier;
+  }
+
+  function getUsername(identifier: string): string {
+    const found = users.find(u => u.username === identifier || String(u.id) === identifier);
+    return found ? found.username : identifier;
   }
 
   function getMediaUrl(url: string): string {
+    if (!url) return url;
     if (url.startsWith("http")) return url;
-    return url;
+    return `${window.location.origin}${url}`;
+  }
+
+  function getDownloadUrl(url: string, fileName?: string): string {
+    const base = getMediaUrl(url);
+    const sep = base.includes("?") ? "&" : "?";
+    const params = `download=1${fileName ? `&name=${encodeURIComponent(fileName)}` : ""}`;
+    return `${base}${sep}${params}`;
   }
 
   function AdminMediaPreview({ msg }: { msg: Message }) {
     const url = getMediaUrl(msg.message);
-    const fileName = msg.fileName || url.split("/").pop() || "file";
+    const fileName = msg.fileName || msg.message.split("/").pop() || "file";
+    const dlUrl = getDownloadUrl(msg.message, fileName);
     if (msg.type === "image") {
       return (
         <div style={{ marginTop: 6 }}>
           <a href={url} target="_blank" rel="noreferrer">
             <img src={url} alt="attachment" style={{ maxWidth: 320, maxHeight: 240, borderRadius: 8, display: "block", border: "1px solid #334155", cursor: "pointer" }} />
           </a>
-          <a href={url} download={fileName} style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 6, color: "#60a5fa", fontSize: 12, textDecoration: "none" }}>
+          <a href={dlUrl} download={fileName} style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 6, color: "#60a5fa", fontSize: 12, textDecoration: "none" }}>
             ⬇ Download Image
           </a>
         </div>
@@ -174,11 +188,15 @@ export default function AdminDashboard({ adminUser, onLogout }: { adminUser: str
     if (msg.type === "video") {
       return (
         <div style={{ marginTop: 6 }}>
-          <video controls style={{ maxWidth: 360, maxHeight: 240, borderRadius: 8, display: "block", border: "1px solid #334155", background: "#000" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, background: "#0f172a", borderRadius: 8, padding: "8px 12px", border: "1px solid #334155", marginBottom: 6 }}>
+            <span style={{ fontSize: 20 }}>🎥</span>
+            <span style={{ color: "#e2e8f0", fontSize: 13, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fileName}</span>
+          </div>
+          <video controls style={{ maxWidth: 360, maxHeight: 240, borderRadius: 8, display: "block", border: "1px solid #334155", background: "#000", marginBottom: 6 }}>
             <source src={url} />
             Your browser does not support video playback.
           </video>
-          <a href={url} download={fileName} style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 6, color: "#60a5fa", fontSize: 12, textDecoration: "none" }}>
+          <a href={dlUrl} download={fileName} style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "#60a5fa", fontSize: 12, textDecoration: "none" }}>
             ⬇ Download Video
           </a>
         </div>
@@ -195,7 +213,7 @@ export default function AdminDashboard({ adminUser, onLogout }: { adminUser: str
             <a href={url} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "#a78bfa", fontSize: 12, textDecoration: "none", background: "#1e293b", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px" }}>
               👁 View PDF
             </a>
-            <a href={url} download={fileName} style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "#60a5fa", fontSize: 12, textDecoration: "none", background: "#1e293b", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px" }}>
+            <a href={dlUrl} download={fileName} style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "#60a5fa", fontSize: 12, textDecoration: "none", background: "#1e293b", border: "1px solid #334155", borderRadius: 6, padding: "4px 10px" }}>
               ⬇ Download PDF
             </a>
           </div>
@@ -209,7 +227,7 @@ export default function AdminDashboard({ adminUser, onLogout }: { adminUser: str
             <source src={url} />
             Your browser does not support audio playback.
           </audio>
-          <a href={url} download={fileName} style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 4, color: "#60a5fa", fontSize: 12, textDecoration: "none" }}>
+          <a href={dlUrl} download={fileName} style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 4, color: "#60a5fa", fontSize: 12, textDecoration: "none" }}>
             ⬇ Download Audio
           </a>
         </div>
@@ -389,10 +407,10 @@ export default function AdminDashboard({ adminUser, onLogout }: { adminUser: str
                     <div>
                       <div style={{ fontWeight: 700, fontSize: 15 }}>
                         <span style={{ color: "#60a5fa" }}>{name1}</span>
-                        <span style={{ color: "#94a3b8", fontSize: 12, margin: "0 4px" }}>(@{convo.user1})</span>
+                        <span style={{ color: "#94a3b8", fontSize: 12, margin: "0 4px" }}>(@{getUsername(convo.user1)})</span>
                         <span style={{ color: "#94a3b8", margin: "0 6px" }}>↔</span>
                         <span style={{ color: "#34d399" }}>{name2}</span>
-                        <span style={{ color: "#94a3b8", fontSize: 12, margin: "0 4px" }}>(@{convo.user2})</span>
+                        <span style={{ color: "#94a3b8", fontSize: 12, margin: "0 4px" }}>(@{getUsername(convo.user2)})</span>
                       </div>
                       <div style={{ color: "#94a3b8", fontSize: 13, marginTop: 4, maxWidth: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{previewText}</div>
                       <div style={{ color: "#475569", fontSize: 12, marginTop: 2 }}>{convo.count} messages · {new Date(convo.lastTime).toLocaleString()}</div>
@@ -414,10 +432,10 @@ export default function AdminDashboard({ adminUser, onLogout }: { adminUser: str
               {selectedConvo && (
                 <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
                   <span style={{ color: "#60a5fa" }}>{getDisplayName(selectedConvo.user1)}</span>
-                  <span style={{ color: "#94a3b8", fontSize: 13, fontWeight: 400, margin: "0 4px" }}>(@{selectedConvo.user1})</span>
+                  <span style={{ color: "#94a3b8", fontSize: 13, fontWeight: 400, margin: "0 4px" }}>(@{getUsername(selectedConvo.user1)})</span>
                   <span style={{ color: "#94a3b8", margin: "0 8px" }}>↔</span>
                   <span style={{ color: "#34d399" }}>{getDisplayName(selectedConvo.user2)}</span>
-                  <span style={{ color: "#94a3b8", fontSize: 13, fontWeight: 400, margin: "0 4px" }}>(@{selectedConvo.user2})</span>
+                  <span style={{ color: "#94a3b8", fontSize: 13, fontWeight: 400, margin: "0 4px" }}>(@{getUsername(selectedConvo.user2)})</span>
                 </h2>
               )}
               {!selectedConvo && <h2 style={{ margin: 0 }}>Select a conversation first</h2>}
@@ -429,10 +447,10 @@ export default function AdminDashboard({ adminUser, onLogout }: { adminUser: str
                     <div style={{ flex: 1 }}>
                       <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 4, flexWrap: "wrap" }}>
                         <span style={{ color: "#60a5fa", fontWeight: 700, fontSize: 13 }}>{getDisplayName(msg.sender)}</span>
-                        <span style={{ color: "#94a3b8", fontSize: 11 }}>(@{msg.sender})</span>
+                        <span style={{ color: "#94a3b8", fontSize: 11 }}>(@{getUsername(msg.sender)})</span>
                         <span style={{ color: "#475569", fontSize: 11 }}>→</span>
                         <span style={{ color: "#34d399", fontWeight: 700, fontSize: 13 }}>{getDisplayName(msg.receiver)}</span>
-                        <span style={{ color: "#94a3b8", fontSize: 11 }}>(@{msg.receiver})</span>
+                        <span style={{ color: "#94a3b8", fontSize: 11 }}>(@{getUsername(msg.receiver)})</span>
                         <span style={{ background: "#334155", borderRadius: 4, padding: "1px 6px", fontSize: 11, color: "#94a3b8" }}>{msg.type}</span>
                         <span style={{ color: "#475569", fontSize: 11 }}>{new Date(msg.timestamp).toLocaleString()}</span>
                       </div>

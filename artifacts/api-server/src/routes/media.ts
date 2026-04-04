@@ -53,6 +53,10 @@ router.get("/files/:filename", (req, res) => {
   if (!fs.existsSync(filePath)) {
     return res.status(404).json({ error: "File not found" });
   }
+  if (req.query.download === "1") {
+    const displayName = (req.query.name as string) || req.params.filename;
+    res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(displayName)}"`);
+  }
   return res.sendFile(filePath);
 });
 

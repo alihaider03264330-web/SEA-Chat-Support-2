@@ -13,6 +13,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ActivityIndicator,
   Alert,
+  AppState,
+  AppStateStatus,
   Dimensions,
   FlatList,
   Linking,
@@ -28,6 +30,14 @@ import {
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { onValue, push, ref, update } from "firebase/database";
+import {
+  enqueueUpload,
+  dequeueUpload,
+  getUploadQueue,
+  incrementUploadRetry,
+  uploadWithProgress,
+  type UploadProgress,
+} from "@/lib/uploadQueue";
 
 import SEA from "@/constants/colors";
 import { getChatId, rtdb } from "@/lib/firebase";
@@ -439,9 +449,11 @@ export default function ChatScreen() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [sendingType, setSendingType] = useState<"image" | "pdf" | "voice" | "video" | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
   const [connected, setConnected] = useState(false);
   const [recording, setRecording] = useState<Audio.Recording | null>(null);
   const [isRecording, setIsRecording] = useState(false);
+  const [hasPendingUploads, setHasPendingUploads] = useState(false);
   const inputRef = useRef<TextInput>(null);
 
   useEffect(() => {
@@ -515,6 +527,96 @@ export default function ChatScreen() {
     };
   }, [token, user, userId, apiBase]);
 
+  const processUploadQueue = useCallback(async () => {
+    if (!user || !token || !userId) return;
+    const queue = await getUploadQueue();
+    const myPending = queue.filter(
+      (q) => q.senderId === String(user.id) && q.receiverId === String(userId)
+    );
+    if (myPending.length === 0) {
+      setHasPendingUploads(false);
+      return;
+    }
+    setHasPendingUploads(true);
+    for (const item of myPending) {
+      setSending(true);
+      setSendingType(item.fileType);
+      try {
+        const uploadUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api/media/upload`;
+        const result = await uploadWithProgress(
+          uploadUrl,
+          item.uri,
+          item.fileName,
+          item.mimeType,
+          item.fileType,
+          token,
+          (p) => setUploadProgress(p)
+        );
+        const resolvedFileName = item.fileName || result.fileName || null;
+        const chatId = item.chatId;
+        const timestamp = item.timestamp;
+
+        const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), {
+          sender: String(user.id),
+          receiver: String(userId),
+          message: result.url,
+          type: item.fileType,
+          fileName: resolvedFileName,
+          isSeen: false,
+          timestamp,
+        });
+
+        fetch(`${apiBase}/messages`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            sender: String(user.id),
+            receiver: userId,
+            message: result.url,
+            type: item.fileType,
+            fileName: resolvedFileName,
+          }),
+        }).then(async (res) => {
+          if (res.ok && newMsgRef.key) {
+            const apiMsg = await res.json();
+            update(ref(rtdb, `/chats/${chatId}/messages/${newMsgRef.key}`), { dbId: apiMsg.id }).catch(() => {});
+          }
+        }).catch(() => {});
+
+        await dequeueUpload(item.id);
+      } catch {
+        const shouldRetry = await incrementUploadRetry(item.id);
+        if (!shouldRetry) {
+          Alert.alert(
+            "Upload Failed",
+            `Could not send ${item.fileType === "pdf" ? "file" : item.fileType} after multiple attempts. Please try again.`
+          );
+        }
+      } finally {
+        setSending(false);
+        setSendingType(null);
+        setUploadProgress(null);
+      }
+    }
+    const remaining = await getUploadQueue();
+    setHasPendingUploads(remaining.some(
+      (q) => q.senderId === String(user.id) && q.receiverId === String(userId)
+    ));
+  }, [user, token, userId, apiBase]);
+
+  useEffect(() => {
+    processUploadQueue();
+  }, [processUploadQueue]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState: AppStateStatus) => {
+      if (nextState === "active") {
+        processUploadQueue();
+      }
+    });
+    return () => sub.remove();
+  }, [processUploadQueue]);
+
   const sendText = async () => {
     if (!text.trim() || !user) return;
     const msg = text.trim();
@@ -563,42 +665,55 @@ export default function ChatScreen() {
     if (!user) return;
     setSending(true);
     setSendingType(fileType);
-    try {
-      const formData = new FormData();
-      formData.append("file", { uri, name, type: mimeType } as unknown as Blob);
-      formData.append("type", fileType);
-      const uploadRes = await fetch(`https://${process.env.EXPO_PUBLIC_DOMAIN}/api/media/upload`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-      });
-      if (!uploadRes.ok) throw new Error("Upload failed");
-      const { url, fileName: serverFileName } = await uploadRes.json();
-      // Prefer the client-supplied name (always the original filename from the picker).
-      // Fallback to what the server echoes back in case the client name is missing.
-      const resolvedFileName = name || serverFileName || null;
-      const chatId = getChatId(String(user.id), String(userId));
-      const timestamp = new Date().toISOString();
+    setUploadProgress(null);
+    const chatId = getChatId(String(user.id), String(userId));
+    const timestamp = new Date().toISOString();
+    const uploadId = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
 
-      // 1. Write to Firebase Realtime Database for live delivery
+    await enqueueUpload({
+      id: uploadId,
+      uri,
+      fileName: name,
+      mimeType,
+      fileType,
+      senderId: String(user.id),
+      receiverId: String(userId),
+      chatId,
+      rtdbKey: null,
+      timestamp,
+    });
+
+    try {
+      const uploadUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api/media/upload`;
+      const result = await uploadWithProgress(
+        uploadUrl,
+        uri,
+        name,
+        mimeType,
+        fileType,
+        token ?? "",
+        (p) => setUploadProgress(p)
+      );
+
+      const resolvedFileName = name || result.fileName || null;
+
       const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), {
         sender: String(user.id),
         receiver: String(userId),
-        message: url,
+        message: result.url,
         type: fileType,
         fileName: resolvedFileName,
         isSeen: false,
         timestamp,
       });
 
-      // 2. Call existing API for push notification + admin panel record
       fetch(`${apiBase}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           sender: String(user.id),
           receiver: userId,
-          message: url,
+          message: result.url,
           type: fileType,
           fileName: resolvedFileName,
         }),
@@ -608,11 +723,27 @@ export default function ChatScreen() {
           update(ref(rtdb, `/chats/${chatId}/messages/${newMsgRef.key}`), { dbId: apiMsg.id }).catch(() => {});
         }
       }).catch(() => {});
-    } catch {
-      Alert.alert("Upload failed", "Could not send file. Please try again.");
+
+      await dequeueUpload(uploadId);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unknown error";
+      if (msg.includes("Network error") || msg.includes("timed out")) {
+        Alert.alert(
+          "Upload Queued",
+          "Network issue detected. Your file will be sent automatically when your connection is restored."
+        );
+        setHasPendingUploads(true);
+      } else {
+        await dequeueUpload(uploadId);
+        Alert.alert(
+          "Upload Failed",
+          `Could not send the ${fileType === "pdf" ? "file" : fileType}. Please try again.\n\n${msg}`
+        );
+      }
     } finally {
       setSending(false);
       setSendingType(null);
+      setUploadProgress(null);
     }
   };
 
@@ -778,15 +909,31 @@ export default function ChatScreen() {
           }
         />
 
+        {hasPendingUploads && !sending && (
+          <View style={[styles.sendingBanner, { backgroundColor: "#7c3aed22", borderTopColor: "#7c3aed" }]}>
+            <Feather name="clock" size={14} color="#a78bfa" />
+            <Text style={[styles.sendingBannerText, { color: "#a78bfa" }]}>
+              Pending upload — will send when connection is restored
+            </Text>
+          </View>
+        )}
         {sendingType && (
           <View style={styles.sendingBanner}>
             <ActivityIndicator size="small" color={SEA.navyMid} />
-            <Text style={styles.sendingBannerText}>
-              {sendingType === "image" ? "Sending image..." :
-               sendingType === "video" ? "Sending video..." :
-               sendingType === "pdf" ? "Sending file..." :
-               "Sending voice note..."}
-            </Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.sendingBannerText}>
+                {sendingType === "image" ? "Uploading image..." :
+                 sendingType === "video" ? "Uploading video..." :
+                 sendingType === "pdf" ? "Uploading file..." :
+                 "Uploading voice note..."}
+                {uploadProgress ? ` ${uploadProgress.percent}%` : ""}
+              </Text>
+              {uploadProgress && uploadProgress.total > 0 && (
+                <View style={styles.progressBar}>
+                  <View style={[styles.progressFill, { width: `${uploadProgress.percent}%` }]} />
+                </View>
+              )}
+            </View>
           </View>
         )}
 
@@ -883,6 +1030,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16, paddingVertical: 8,
   },
   sendingBannerText: { fontFamily: "Inter_500Medium", fontSize: 13, color: SEA.navyMid },
+  progressBar: {
+    height: 3, backgroundColor: "#CBD5E1", borderRadius: 2, marginTop: 4, overflow: "hidden",
+  },
+  progressFill: {
+    height: 3, backgroundColor: SEA.navyMid, borderRadius: 2,
+  },
   dateSep: { flexDirection: "row", alignItems: "center", marginVertical: 12, paddingHorizontal: 8 },
   dateSepLine: { flex: 1, height: 1, backgroundColor: "#CBD5E1" },
   dateSepText: { fontFamily: "Inter_500Medium", fontSize: 11, color: "#94a3b8", marginHorizontal: 10, textAlign: "center" },
