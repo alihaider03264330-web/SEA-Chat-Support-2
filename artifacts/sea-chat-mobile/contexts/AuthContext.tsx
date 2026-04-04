@@ -5,8 +5,10 @@ import {
   signOut,
 } from "firebase/auth";
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { AppState, AppStateStatus } from "react-native";
 
 import { firebaseAuth } from "@/lib/firebase";
+import { processGlobalUploadQueue } from "@/lib/uploadQueue";
 
 const API_BASE = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api`;
 
@@ -54,27 +56,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })();
   }, []);
 
+  useEffect(() => {
+    if (!token || !user) return;
+
+    processGlobalUploadQueue(token, String(user.id), API_BASE).catch(() => {});
+
+    const sub = AppState.addEventListener("change", (nextState: AppStateStatus) => {
+      if (nextState === "active") {
+        processGlobalUploadQueue(token, String(user.id), API_BASE).catch(() => {});
+      }
+    });
+
+    return () => sub.remove();
+  }, [token, user]);
+
   const login = useCallback(async (username: string, password: string) => {
     const email = toFirebaseEmail(username);
 
-    // 1. Firebase Auth — validates credentials and creates the Firebase session
     try {
       await signInWithEmailAndPassword(firebaseAuth, email, password);
     } catch (fbErr: any) {
-      // If the user has no Firebase account yet (legacy user), we still allow
-      // login via the existing API. For a brand-new account the error will be
-      // re-thrown after the API call also fails.
       const isLegacyUser =
         fbErr?.code === "auth/user-not-found" ||
         fbErr?.code === "auth/invalid-credential" ||
         fbErr?.code === "auth/invalid-email";
       if (!isLegacyUser) {
-        // Wrong password or other Firebase error — surface it
         throw new Error("Incorrect username or password.");
       }
     }
 
-    // 2. Existing API — gets the user profile (id, role, displayName) and token
     const res = await fetch(`${API_BASE}/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -96,22 +106,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   ) => {
     const email = toFirebaseEmail(username);
 
-    // 1. Firebase Auth — create the Firebase account first
     try {
       await createUserWithEmailAndPassword(firebaseAuth, email, password);
     } catch (fbErr: any) {
       if (fbErr?.code === "auth/email-already-in-use") {
-        // Firebase account already exists — continue to API registration
-        // so the user can re-create their API account if needed.
       } else if (fbErr?.code === "auth/weak-password") {
         throw new Error("Password must be at least 6 characters.");
       } else {
-        // Firebase configuration issue — still allow API registration
         console.warn("Firebase registration error:", fbErr?.code);
       }
     }
 
-    // 2. Existing API — create the user profile for contacts & admin panel
     const res = await fetch(`${API_BASE}/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -130,7 +135,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await signOut(firebaseAuth);
     } catch {
-      // Ignore Firebase sign-out errors
     }
     await AsyncStorage.removeItem("sea_token");
     await AsyncStorage.removeItem("sea_user");

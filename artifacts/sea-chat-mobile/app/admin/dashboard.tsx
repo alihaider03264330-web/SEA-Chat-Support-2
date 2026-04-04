@@ -19,6 +19,8 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { get, ref, remove } from "firebase/database";
+import { rtdb, getChatId } from "@/lib/firebase";
 
 const API_BASE = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api/admin`;
 const MEDIA_BASE = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
@@ -50,8 +52,32 @@ async function adminDownload(relativeUrl: string, fileName: string) {
   }
 }
 
-const ROLE_COLORS: Record<string, string> = { admin: "#7c3aed", tutor: "#0891b2", student: "#059669" };
+async function deleteMessageFromFirebase(sender: string, receiver: string, dbId: number): Promise<void> {
+  try {
+    const chatId = getChatId(sender, receiver);
+    const messagesRef = ref(rtdb, `/chats/${chatId}/messages`);
+    const snapshot = await get(messagesRef);
+    if (!snapshot.exists()) return;
+    const messages = snapshot.val() as Record<string, { dbId?: number }>;
+    for (const [key, val] of Object.entries(messages)) {
+      if (val.dbId === dbId) {
+        await remove(ref(rtdb, `/chats/${chatId}/messages/${key}`));
+        break;
+      }
+    }
+  } catch {
+  }
+}
 
+async function deleteConversationFromFirebase(user1: string, user2: string): Promise<void> {
+  try {
+    const chatId = getChatId(user1, user2);
+    await remove(ref(rtdb, `/chats/${chatId}`));
+  } catch {
+  }
+}
+
+const ROLE_COLORS: Record<string, string> = { admin: "#7c3aed", tutor: "#0891b2", student: "#059669" };
 const AVATAR_PALETTE = ["#7c3aed","#0891b2","#059669","#b45309","#be185d","#1d4ed8","#b91c1c","#0f766e","#6d28d9","#c2410c"];
 
 function getAvatarColor(id: string): string {
@@ -188,11 +214,16 @@ export default function AdminDashboard() {
     ]);
   }
 
-  async function handleDeleteMessage(id: number) {
+  async function handleDeleteMessage(msg: Message) {
     Alert.alert("Delete Message", "Remove this message?", [
       { text: "Cancel", style: "cancel" },
       { text: "Delete", style: "destructive", onPress: async () => {
-        try { await adminFetch(`/messages/${id}`, { method: "DELETE" }); load(); }
+        try {
+          await adminFetch(`/messages/${msg.id}`, { method: "DELETE" });
+          deleteMessageFromFirebase(msg.sender, msg.receiver, msg.id).catch(() => {});
+          setMessages(prev => prev.filter(m => m.id !== msg.id));
+          load();
+        }
         catch (e: unknown) { Alert.alert("Error", e instanceof Error ? e.message : "Failed"); }
       }},
     ]);
@@ -205,6 +236,7 @@ export default function AdminDashboard() {
       const msgs = await adminFetch<Message[]>(`/messages?user1=${user1}&user2=${user2}`);
       await Promise.all(msgs.map(m => adminFetch(`/messages/${m.id}`, { method: "DELETE" }).catch(() => {})));
     }
+    deleteConversationFromFirebase(user1, user2).catch(() => {});
   }
 
   async function handleDeleteConversation(convo: Convo) {
@@ -268,9 +300,89 @@ export default function AdminDashboard() {
     { key: "messages", icon: "mail", label: "Messages" },
   ];
 
+  const renderMessage = useCallback(({ item: msg }: { item: Message }) => {
+    const fullMediaUrl = msg.message.startsWith("http")
+      ? msg.message
+      : `${MEDIA_BASE}${msg.message}`;
+    const mediaFileName = msg.fileName || msg.message.split("/").pop() || "file";
+    return (
+      <View style={styles.msgCard}>
+        <View style={{ marginRight: 10, paddingTop: 2 }}>
+          <UserAvatar id={msg.sender} name={getDN(msg.sender)} size={34} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <View style={{ flexDirection: "row", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 4 }}>
+            <Text style={{ color: "#60a5fa", fontFamily: "Inter_600SemiBold", fontSize: 13 }}>{getDN(msg.sender)}</Text>
+            <Text style={{ color: "#475569", fontSize: 11 }}>→</Text>
+            <Text style={{ color: "#34d399", fontFamily: "Inter_600SemiBold", fontSize: 13 }}>{getDN(msg.receiver)}</Text>
+            {msg.type !== "text" && (
+              <View style={styles.typeBadge}>
+                <Text style={styles.typeBadgeText}>
+                  {msg.type === "image" ? "📷" : msg.type === "voice" ? "🎤" : msg.type === "pdf" ? "📄" : msg.type === "video" ? "🎥" : msg.type}
+                </Text>
+              </View>
+            )}
+          </View>
+          {msg.type === "image" ? (
+            <View>
+              <Pressable onPress={() => Linking.openURL(fullMediaUrl)}>
+                <Image source={{ uri: fullMediaUrl }} style={styles.msgImage} resizeMode="cover" />
+              </Pressable>
+              <Pressable style={styles.adminMediaBtn} onPress={() => adminDownload(msg.message, mediaFileName)}>
+                <Feather name="download" size={13} color="#60a5fa" />
+                <Text style={styles.adminMediaBtnText}>Download Image</Text>
+              </Pressable>
+            </View>
+          ) : msg.type === "voice" ? (
+            <View>
+              <Pressable style={styles.mediaBox} onPress={() => Linking.openURL(fullMediaUrl).catch(() => {})}>
+                <Feather name="mic" size={16} color="#60a5fa" />
+                <Text style={styles.mediaBoxText}>Voice Note</Text>
+                <Feather name="external-link" size={13} color="#475569" />
+              </Pressable>
+              <Pressable style={styles.adminMediaBtn} onPress={() => adminDownload(msg.message, mediaFileName)}>
+                <Feather name="download" size={13} color="#60a5fa" />
+                <Text style={styles.adminMediaBtnText}>Download Audio</Text>
+              </Pressable>
+            </View>
+          ) : msg.type === "video" ? (
+            <View>
+              <Pressable style={styles.mediaBox} onPress={() => Linking.openURL(fullMediaUrl).catch(() => {})}>
+                <Feather name="video" size={16} color="#a78bfa" />
+                <Text style={[styles.mediaBoxText, { flex: 1 }]} numberOfLines={1}>{mediaFileName}</Text>
+                <Feather name="external-link" size={13} color="#475569" />
+              </Pressable>
+              <Pressable style={styles.adminMediaBtn} onPress={() => adminDownload(msg.message, mediaFileName)}>
+                <Feather name="download" size={13} color="#a78bfa" />
+                <Text style={[styles.adminMediaBtnText, { color: "#a78bfa" }]}>Download Video</Text>
+              </Pressable>
+            </View>
+          ) : msg.type === "pdf" ? (
+            <View>
+              <Pressable style={styles.mediaBox} onPress={() => Linking.openURL(fullMediaUrl).catch(() => {})}>
+                <Feather name="file-text" size={16} color="#f59e0b" />
+                <Text style={[styles.mediaBoxText, { flex: 1 }]} numberOfLines={1}>{msg.fileName || "Document"}</Text>
+                <Feather name="external-link" size={13} color="#475569" />
+              </Pressable>
+              <Pressable style={styles.adminMediaBtn} onPress={() => adminDownload(msg.message, msg.fileName || "document.pdf")}>
+                <Feather name="download" size={13} color="#f59e0b" />
+                <Text style={[styles.adminMediaBtnText, { color: "#f59e0b" }]}>Download PDF</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Text style={styles.msgText} numberOfLines={3}>{msg.message}</Text>
+          )}
+          <Text style={styles.msgTime}>{new Date(msg.timestamp).toLocaleString()}</Text>
+        </View>
+        <Pressable onPress={() => handleDeleteMessage(msg)} style={styles.deleteBtn}>
+          <Feather name="trash-2" size={16} color="#f87171" />
+        </Pressable>
+      </View>
+    );
+  }, [displayNameMap, usernameMap]);
+
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
-      {/* Header */}
       <View style={styles.header}>
         <View>
           <Text style={styles.headerTitle}>SEA Admin</Text>
@@ -281,7 +393,6 @@ export default function AdminDashboard() {
         </Pressable>
       </View>
 
-      {/* Stats */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.statsRow} contentContainerStyle={{ gap: 10, paddingHorizontal: 16 }}>
         {[
           { label: "Users", value: users.length, color: "#3b82f6" },
@@ -296,7 +407,6 @@ export default function AdminDashboard() {
         ))}
       </ScrollView>
 
-      {/* Tabs */}
       <View style={styles.tabBar}>
         {tabs.map(t => (
           <Pressable key={t.key} onPress={() => setTab(t.key)} style={[styles.tabItem, tab === t.key && styles.tabItemActive]}>
@@ -311,7 +421,6 @@ export default function AdminDashboard() {
       ) : (
         <ScrollView style={styles.content} contentContainerStyle={{ paddingBottom: 32 }}>
 
-          {/* USERS TAB */}
           {tab === "users" && (
             <View>
               <View style={styles.sectionHeader}>
@@ -343,7 +452,6 @@ export default function AdminDashboard() {
             </View>
           )}
 
-          {/* CONTACTS TAB */}
           {tab === "contacts" && (
             <View>
               <View style={styles.sectionHeader}>
@@ -368,7 +476,6 @@ export default function AdminDashboard() {
             </View>
           )}
 
-          {/* CONVERSATIONS TAB */}
           {tab === "conversations" && (
             <View>
               <Text style={[styles.sectionTitle, { marginBottom: 12 }]}>All Conversations ({convos.length})</Text>
@@ -381,12 +488,11 @@ export default function AdminDashboard() {
                     </View>
                   </View>
                   <Pressable style={{ flex: 1 }} onPress={() => { setSelectedConvo(c); setTab("messages"); }}>
-                    <Text style={styles.cardTitle}>
+                    <Text style={styles.cardTitle} numberOfLines={1}>
                       <Text style={{ color: "#60a5fa" }}>{getDN(c.user1)}</Text>
                       <Text style={{ color: "#94a3b8" }}> ↔ </Text>
                       <Text style={{ color: "#34d399" }}>{getDN(c.user2)}</Text>
                     </Text>
-                    <Text style={[styles.cardSub, { color: "#475569" }]}>@{getUN(c.user1)} ↔ @{getUN(c.user2)}</Text>
                     <Text style={styles.cardSub} numberOfLines={1}>{c.lastMessage}</Text>
                     <Text style={[styles.cardSub, { fontSize: 11, marginTop: 2 }]}>{c.count} messages</Text>
                   </Pressable>
@@ -404,7 +510,6 @@ export default function AdminDashboard() {
             </View>
           )}
 
-          {/* MESSAGES TAB */}
           {tab === "messages" && (
             <View>
               <Pressable onPress={() => { setTab("conversations"); setSelectedConvo(null); }} style={styles.backRow}>
@@ -412,12 +517,14 @@ export default function AdminDashboard() {
                 <Text style={styles.backRowText}>Back to conversations</Text>
               </Pressable>
               {selectedConvo && (
-                <View style={[styles.sectionHeader, { marginBottom: 12 }]}>
-                  <View>
-                    <Text style={styles.sectionTitle}>
+                <View style={styles.msgTabHeader}>
+                  <View style={styles.msgTabHeaderInfo}>
+                    <Text style={styles.sectionTitle} numberOfLines={1} ellipsizeMode="middle">
                       {getDN(selectedConvo.user1)} ↔ {getDN(selectedConvo.user2)}
                     </Text>
-                    <Text style={[styles.cardSub, { color: "#475569" }]}>@{getUN(selectedConvo.user1)} ↔ @{getUN(selectedConvo.user2)}</Text>
+                    <Text style={[styles.cardSub, { color: "#475569" }]} numberOfLines={1}>
+                      @{getUN(selectedConvo.user1)} ↔ @{getUN(selectedConvo.user2)}
+                    </Text>
                   </View>
                   {messages.length > 0 && (
                     <Pressable style={styles.deleteAllBtn} onPress={handleDeleteAllMessages}>
@@ -428,116 +535,15 @@ export default function AdminDashboard() {
                 </View>
               )}
               {!selectedConvo && <Text style={styles.emptyText}>Select a conversation first.</Text>}
-              {messages.map(msg => {
-                const fullMediaUrl = msg.message.startsWith("http")
-                  ? msg.message
-                  : `${MEDIA_BASE}${msg.message}`;
-                const mediaFileName = msg.fileName || msg.message.split("/").pop() || "file";
-                return (
-                  <View key={msg.id} style={styles.msgCard}>
-                    <View style={{ marginRight: 10, paddingTop: 2 }}>
-                      <UserAvatar id={msg.sender} name={getDN(msg.sender)} size={34} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <View style={{ flexDirection: "row", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 4 }}>
-                        <Text style={{ color: "#60a5fa", fontFamily: "Inter_600SemiBold", fontSize: 13 }}>{getDN(msg.sender)}</Text>
-                        <Text style={{ color: "#475569", fontSize: 11 }}>(@{getUN(msg.sender)})</Text>
-                        <Text style={{ color: "#475569", fontSize: 11 }}>→</Text>
-                        <Text style={{ color: "#34d399", fontFamily: "Inter_600SemiBold", fontSize: 13 }}>{getDN(msg.receiver)}</Text>
-                        <Text style={{ color: "#475569", fontSize: 11 }}>(@{getUN(msg.receiver)})</Text>
-                        {msg.type !== "text" && (
-                          <View style={styles.typeBadge}>
-                            <Text style={styles.typeBadgeText}>
-                              {msg.type === "image" ? "📷 Image" : msg.type === "voice" ? "🎤 Voice" : msg.type === "pdf" ? "📄 PDF" : msg.type === "video" ? "🎥 Video" : msg.type}
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-                      {msg.type === "image" ? (
-                        <View>
-                          <Pressable onPress={() => Linking.openURL(fullMediaUrl)}>
-                            <Image source={{ uri: fullMediaUrl }} style={styles.msgImage} resizeMode="cover" />
-                          </Pressable>
-                          <Pressable
-                            style={styles.adminMediaBtn}
-                            onPress={() => adminDownload(msg.message, mediaFileName)}
-                          >
-                            <Feather name="download" size={13} color="#60a5fa" />
-                            <Text style={styles.adminMediaBtnText}>Download Image</Text>
-                          </Pressable>
-                        </View>
-                      ) : msg.type === "voice" ? (
-                        <View>
-                          <Pressable
-                            style={styles.mediaBox}
-                            onPress={() => Linking.openURL(fullMediaUrl).catch(() => {})}
-                          >
-                            <Feather name="mic" size={16} color="#60a5fa" />
-                            <Text style={styles.mediaBoxText}>Voice Note</Text>
-                            <Feather name="external-link" size={13} color="#475569" />
-                          </Pressable>
-                          <Pressable
-                            style={styles.adminMediaBtn}
-                            onPress={() => adminDownload(msg.message, mediaFileName)}
-                          >
-                            <Feather name="download" size={13} color="#60a5fa" />
-                            <Text style={styles.adminMediaBtnText}>Download Audio</Text>
-                          </Pressable>
-                        </View>
-                      ) : msg.type === "video" ? (
-                        <View>
-                          <Pressable
-                            style={styles.mediaBox}
-                            onPress={() => Linking.openURL(fullMediaUrl).catch(() => {})}
-                          >
-                            <Feather name="video" size={16} color="#a78bfa" />
-                            <Text style={styles.mediaBoxText}>{mediaFileName}</Text>
-                            <Feather name="external-link" size={13} color="#475569" />
-                          </Pressable>
-                          <Pressable
-                            style={styles.adminMediaBtn}
-                            onPress={() => adminDownload(msg.message, mediaFileName)}
-                          >
-                            <Feather name="download" size={13} color="#a78bfa" />
-                            <Text style={[styles.adminMediaBtnText, { color: "#a78bfa" }]}>Download Video</Text>
-                          </Pressable>
-                        </View>
-                      ) : msg.type === "pdf" ? (
-                        <View>
-                          <Pressable
-                            style={styles.mediaBox}
-                            onPress={() => Linking.openURL(fullMediaUrl).catch(() => {})}
-                          >
-                            <Feather name="file-text" size={16} color="#f59e0b" />
-                            <Text style={styles.mediaBoxText} numberOfLines={1}>{msg.fileName || "Document"}</Text>
-                            <Feather name="external-link" size={13} color="#475569" />
-                          </Pressable>
-                          <Pressable
-                            style={styles.adminMediaBtn}
-                            onPress={() => adminDownload(msg.message, msg.fileName || "document.pdf")}
-                          >
-                            <Feather name="download" size={13} color="#f59e0b" />
-                            <Text style={[styles.adminMediaBtnText, { color: "#f59e0b" }]}>Download PDF</Text>
-                          </Pressable>
-                        </View>
-                      ) : (
-                        <Text style={styles.msgText} numberOfLines={3}>{msg.message}</Text>
-                      )}
-                      <Text style={styles.msgTime}>{new Date(msg.timestamp).toLocaleString()}</Text>
-                    </View>
-                    <Pressable onPress={() => handleDeleteMessage(msg.id)} style={styles.deleteBtn}>
-                      <Feather name="trash-2" size={16} color="#f87171" />
-                    </Pressable>
-                  </View>
-                );
-              })}
+              {messages.map(msg => (
+                renderMessage({ item: msg })
+              ))}
               {selectedConvo && messages.length === 0 && <Text style={styles.emptyText}>No messages.</Text>}
             </View>
           )}
         </ScrollView>
       )}
 
-      {/* Add User Modal */}
       <Modal visible={showAddUser} transparent animationType="slide">
         <View style={styles.modalOverlay}>
           <View style={styles.modal}>
@@ -566,7 +572,6 @@ export default function AdminDashboard() {
         </View>
       </Modal>
 
-      {/* Assign Contact Modal */}
       <Modal visible={showAssign} transparent animationType="slide">
         <View style={styles.modalOverlay}>
           <View style={styles.modal}>
@@ -625,20 +630,21 @@ const styles = StyleSheet.create({
   content: { flex: 1, padding: 16 },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 },
+  msgTabHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12, gap: 8 },
+  msgTabHeaderInfo: { flex: 1, minWidth: 0 },
   sectionTitle: { fontFamily: "Inter_700Bold", fontSize: 16, color: "#f1f5f9" },
-  addBtn: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#3b82f6", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
+  addBtn: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#3b82f6", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, flexShrink: 0 },
   addBtnText: { fontFamily: "Inter_600SemiBold", fontSize: 13, color: "#fff" },
   hint: { fontFamily: "Inter_400Regular", fontSize: 13, color: "#64748b", marginBottom: 14 },
   card: { flexDirection: "row", alignItems: "center", backgroundColor: "#1e293b", borderRadius: 12, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: "#334155" },
-  roleIndicator: { width: 4, height: "100%", borderRadius: 2, marginRight: 12 },
   cardTitle: { fontFamily: "Inter_600SemiBold", fontSize: 14, color: "#f1f5f9" },
   cardSub: { fontFamily: "Inter_400Regular", fontSize: 12, color: "#94a3b8", marginTop: 2 },
   roleBadge: { alignSelf: "flex-start", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, marginTop: 6 },
   roleBadgeText: { fontFamily: "Inter_600SemiBold", fontSize: 10, color: "#fff", letterSpacing: 0.5 },
-  deleteBtn: { padding: 8, borderRadius: 8, backgroundColor: "rgba(239,68,68,0.1)" },
+  deleteBtn: { padding: 8, borderRadius: 8, backgroundColor: "rgba(239,68,68,0.1)", flexShrink: 0 },
   viewBtn: { padding: 8, borderRadius: 8, backgroundColor: "rgba(96,165,250,0.1)" },
-  deleteAllBtn: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#ef4444", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
-  deleteAllBtnText: { fontFamily: "Inter_600SemiBold", fontSize: 13, color: "#fff" },
+  deleteAllBtn: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#ef4444", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, flexShrink: 0 },
+  deleteAllBtnText: { fontFamily: "Inter_600SemiBold", fontSize: 12, color: "#fff" },
   typeBadge: { backgroundColor: "rgba(71,85,105,0.5)", borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
   typeBadgeText: { fontFamily: "Inter_500Medium", fontSize: 10, color: "#94a3b8" },
   msgImage: { width: "100%", height: 160, borderRadius: 8, marginVertical: 6, backgroundColor: "#0f172a" },

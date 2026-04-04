@@ -1,4 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { push, ref } from "firebase/database";
+import { rtdb } from "./firebase";
 
 export interface PendingUpload {
   id: string;
@@ -118,4 +120,72 @@ export function uploadWithProgress(
     formData.append("type", fileType);
     xhr.send(formData);
   });
+}
+
+let _isProcessingGlobal = false;
+
+export function isGlobalQueueProcessing(): boolean {
+  return _isProcessingGlobal;
+}
+
+export async function processGlobalUploadQueue(
+  token: string,
+  senderId: string,
+  apiBase?: string
+): Promise<void> {
+  if (_isProcessingGlobal) return;
+  _isProcessingGlobal = true;
+  try {
+    const queue = await getUploadQueue();
+    const myPending = queue.filter((q) => q.senderId === senderId);
+    if (myPending.length === 0) return;
+
+    const uploadUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api/media/upload`;
+
+    for (const item of myPending) {
+      try {
+        const result = await uploadWithProgress(
+          uploadUrl,
+          item.uri,
+          item.fileName,
+          item.mimeType,
+          item.fileType,
+          token
+        );
+
+        const resolvedFileName = item.fileName || result.fileName || null;
+
+        const newMsgRef = await push(ref(rtdb, `/chats/${item.chatId}/messages`), {
+          sender: item.senderId,
+          receiver: item.receiverId,
+          message: result.url,
+          type: item.fileType,
+          fileName: resolvedFileName,
+          isSeen: false,
+          timestamp: item.timestamp,
+        });
+
+        if (apiBase && newMsgRef.key) {
+          fetch(`${apiBase}/messages`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+            body: JSON.stringify({
+              sender: item.senderId,
+              receiver: item.receiverId,
+              message: result.url,
+              type: item.fileType,
+              fileName: resolvedFileName,
+            }),
+          }).catch(() => {});
+        }
+
+        await dequeueUpload(item.id);
+      } catch {
+        const shouldRetry = await incrementUploadRetry(item.id);
+        if (!shouldRetry) await dequeueUpload(item.id);
+      }
+    }
+  } finally {
+    _isProcessingGlobal = false;
+  }
 }

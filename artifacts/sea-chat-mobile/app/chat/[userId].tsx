@@ -13,11 +13,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ActivityIndicator,
   Alert,
-  AppState,
-  AppStateStatus,
   Dimensions,
   FlatList,
-  Linking,
   Modal,
   Platform,
   Pressable,
@@ -36,6 +33,7 @@ import {
   dequeueUpload,
   getUploadQueue,
   incrementUploadRetry,
+  isGlobalQueueProcessing,
   uploadWithProgress,
   type UploadProgress,
 } from "@/lib/uploadQueue";
@@ -249,26 +247,8 @@ function MessageBubble({
           <Pressable
             style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia]}
             onPress={() => setFullscreen(true)}
-            onLongPress={() =>
-              Alert.alert("Image", "What would you like to do?", [
-                { text: "View Fullscreen", onPress: () => setFullscreen(true) },
-                { text: "Save to Gallery", onPress: () => handleDownload("image") },
-                { text: "Cancel", style: "cancel" },
-              ])
-            }
           >
             <Image source={{ uri: mediaUrl }} style={styles.msgImage} contentFit="cover" />
-            <Pressable
-              onPress={() => handleDownload("image")}
-              style={[styles.downloadOverlay, { right: 6, bottom: 30 }]}
-              hitSlop={6}
-            >
-              {downloading ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <Feather name="download" size={14} color="#fff" />
-              )}
-            </Pressable>
             <View style={styles.timeTick}>
               <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, { marginTop: 4 }]}>
                 {formatTime(msg.timestamp)}
@@ -281,8 +261,12 @@ function MessageBubble({
               <Pressable style={{ position: "absolute", top: 48, right: 20, zIndex: 10, padding: 10, backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 24 }} onPress={() => setFullscreen(false)}>
                 <Feather name="x" size={24} color="#fff" />
               </Pressable>
-              <Pressable style={{ position: "absolute", top: 48, left: 20, zIndex: 10, padding: 10, backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 24 }} onPress={() => handleDownload("image")}>
-                {downloading ? <ActivityIndicator size="small" color="#fff" /> : <Feather name="download" size={24} color="#fff" />}
+              <Pressable
+                style={{ position: "absolute", top: 48, left: 20, zIndex: 10, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 24 }}
+                onPress={() => handleDownload("image")}
+              >
+                {downloading ? <ActivityIndicator size="small" color="#fff" /> : <Feather name="download" size={20} color="#fff" />}
+                <Text style={{ color: "#fff", fontFamily: "Inter_600SemiBold", fontSize: 14 }}>Save to Gallery</Text>
               </Pressable>
               <ScrollView
                 maximumZoomScale={4}
@@ -310,27 +294,18 @@ function MessageBubble({
               >
                 {displayFileName}
               </Text>
-              <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
-                <Pressable
-                  onPress={() => Linking.openURL(mediaUrl).catch(() => Alert.alert("Cannot open", "Unable to open the file."))}
-                  style={[styles.mediaBtnSmall, { paddingHorizontal: 10, paddingVertical: 5 }]}
-                >
-                  <Feather name="external-link" size={13} color={isMine ? "rgba(255,255,255,0.9)" : SEA.navyMid} />
-                  <Text style={[styles.mediaBtnSmallText, { color: isMine ? "rgba(255,255,255,0.9)" : SEA.navyMid, fontWeight: "600" }]}>Open</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => handleDownload("pdf")}
-                  style={[styles.mediaBtnSmall, { paddingHorizontal: 10, paddingVertical: 5, backgroundColor: isMine ? "rgba(255,255,255,0.18)" : "#dbeafe", borderRadius: 8 }]}
-                  disabled={downloading}
-                >
-                  {downloading ? (
-                    <ActivityIndicator size="small" color={isMine ? "#fff" : "#2563eb"} />
-                  ) : (
-                    <Feather name="download" size={13} color={isMine ? "#fff" : "#2563eb"} />
-                  )}
-                  <Text style={[styles.mediaBtnSmallText, { color: isMine ? "#fff" : "#2563eb", fontWeight: "700" }]}>Download</Text>
-                </Pressable>
-              </View>
+              <Pressable
+                onPress={() => handleDownload("pdf")}
+                style={[styles.mediaBtnSmall, { paddingHorizontal: 12, paddingVertical: 6, marginTop: 8, backgroundColor: isMine ? "rgba(255,255,255,0.18)" : "#dbeafe", borderRadius: 8 }]}
+                disabled={downloading}
+              >
+                {downloading ? (
+                  <ActivityIndicator size="small" color={isMine ? "#fff" : "#2563eb"} />
+                ) : (
+                  <Feather name="download" size={13} color={isMine ? "#fff" : "#2563eb"} />
+                )}
+                <Text style={[styles.mediaBtnSmallText, { color: isMine ? "#fff" : "#2563eb", fontWeight: "700" }]}>Open & Save</Text>
+              </Pressable>
             </View>
           </View>
           <View style={styles.timeTick}>
@@ -344,25 +319,20 @@ function MessageBubble({
 
       {msg.type === "video" && (
         <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia]}>
-          <Pressable
-            onPress={() => Linking.openURL(mediaUrl).catch(() => Alert.alert("Cannot open", "Unable to play video."))}
-          >
+          <Pressable onPress={() => handleDownload("video")} disabled={downloading}>
             <View style={styles.videoThumb}>
-              <View style={styles.videoPlayOverlay}>
-                <Feather name="play-circle" size={48} color="rgba(255,255,255,0.92)" />
-              </View>
-              <Pressable
-                onPress={() => handleDownload("video")}
-                style={{ position: "absolute", top: 8, right: 8, backgroundColor: "rgba(0,0,0,0.55)", borderRadius: 20, padding: 7 }}
-                hitSlop={8}
-                disabled={downloading}
-              >
-                {downloading ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <Feather name="download" size={16} color="#fff" />
-                )}
-              </Pressable>
+              {downloading ? (
+                <ActivityIndicator size="large" color="#fff" />
+              ) : (
+                <>
+                  <View style={styles.videoPlayOverlay}>
+                    <Feather name="download" size={36} color="rgba(255,255,255,0.92)" />
+                  </View>
+                  <View style={{ position: "absolute", bottom: 8, left: 0, right: 0, alignItems: "center" }}>
+                    <Text style={{ color: "rgba(255,255,255,0.85)", fontFamily: "Inter_600SemiBold", fontSize: 12 }}>Tap to Save</Text>
+                  </View>
+                </>
+              )}
             </View>
           </Pressable>
           <View style={styles.pdfRow}>
@@ -373,27 +343,18 @@ function MessageBubble({
               <Text style={[styles.pdfLabel, { color: isMine ? SEA.white : SEA.textPrimary }]} numberOfLines={1} ellipsizeMode="middle">
                 {displayFileName}
               </Text>
-              <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
-                <Pressable
-                  onPress={() => Linking.openURL(mediaUrl).catch(() => Alert.alert("Cannot open", "Unable to play video."))}
-                  style={[styles.mediaBtnSmall, { paddingHorizontal: 10, paddingVertical: 5 }]}
-                >
-                  <Feather name="play" size={13} color={isMine ? "rgba(255,255,255,0.9)" : SEA.navyMid} />
-                  <Text style={[styles.mediaBtnSmallText, { color: isMine ? "rgba(255,255,255,0.9)" : SEA.navyMid, fontWeight: "600" }]}>Play</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => handleDownload("video")}
-                  style={[styles.mediaBtnSmall, { paddingHorizontal: 10, paddingVertical: 5, backgroundColor: isMine ? "rgba(255,255,255,0.18)" : "#dbeafe", borderRadius: 8 }]}
-                  disabled={downloading}
-                >
-                  {downloading ? (
-                    <ActivityIndicator size="small" color={isMine ? "#fff" : "#2563eb"} />
-                  ) : (
-                    <Feather name="download" size={13} color={isMine ? "#fff" : "#2563eb"} />
-                  )}
-                  <Text style={[styles.mediaBtnSmallText, { color: isMine ? "#fff" : "#2563eb", fontWeight: "700" }]}>Save to Gallery</Text>
-                </Pressable>
-              </View>
+              <Pressable
+                onPress={() => handleDownload("video")}
+                style={[styles.mediaBtnSmall, { paddingHorizontal: 12, paddingVertical: 6, marginTop: 6, backgroundColor: isMine ? "rgba(255,255,255,0.18)" : "#dbeafe", borderRadius: 8 }]}
+                disabled={downloading}
+              >
+                {downloading ? (
+                  <ActivityIndicator size="small" color={isMine ? "#fff" : "#2563eb"} />
+                ) : (
+                  <Feather name="download" size={13} color={isMine ? "#fff" : "#2563eb"} />
+                )}
+                <Text style={[styles.mediaBtnSmallText, { color: isMine ? "#fff" : "#2563eb", fontWeight: "700" }]}>Save to Gallery</Text>
+              </Pressable>
             </View>
           </View>
           <View style={styles.timeTick}>
@@ -530,6 +491,7 @@ export default function ChatScreen() {
 
   const processUploadQueue = useCallback(async () => {
     if (!user || !token || !userId) return;
+    if (isGlobalQueueProcessing()) return;
     const queue = await getUploadQueue();
     const myPending = queue.filter(
       (q) => q.senderId === String(user.id) && q.receiverId === String(userId)
@@ -607,15 +569,6 @@ export default function ChatScreen() {
 
   useEffect(() => {
     processUploadQueue();
-  }, [processUploadQueue]);
-
-  useEffect(() => {
-    const sub = AppState.addEventListener("change", (nextState: AppStateStatus) => {
-      if (nextState === "active") {
-        processUploadQueue();
-      }
-    });
-    return () => sub.remove();
   }, [processUploadQueue]);
 
   const currentMessagesRef = useRef<Message[]>([]);
