@@ -52,6 +52,30 @@ async function adminDownload(relativeUrl: string, fileName: string) {
 
 const ROLE_COLORS: Record<string, string> = { admin: "#7c3aed", tutor: "#0891b2", student: "#059669" };
 
+const AVATAR_PALETTE = ["#7c3aed","#0891b2","#059669","#b45309","#be185d","#1d4ed8","#b91c1c","#0f766e","#6d28d9","#c2410c"];
+
+function getAvatarColor(id: string): string {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+  return AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
+}
+
+function getInitialsFromName(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  return name.slice(0, 2).toUpperCase();
+}
+
+function UserAvatar({ id, name, size = 36 }: { id: string; name: string; size?: number }) {
+  const bg = getAvatarColor(id);
+  const initials = getInitialsFromName(name || id);
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: "center", justifyContent: "center" }}>
+      <Text style={{ color: "#fff", fontFamily: "Inter_700Bold", fontSize: size * 0.38, lineHeight: size * 0.38 + 2 }}>{initials}</Text>
+    </View>
+  );
+}
+
 async function adminFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = await AsyncStorage.getItem("sea_admin_token");
   const url = `${API_BASE}${path}`;
@@ -299,7 +323,10 @@ export default function AdminDashboard() {
               </View>
               {users.map(u => (
                 <View key={u.id} style={styles.card}>
-                  <View style={[styles.roleIndicator, { backgroundColor: ROLE_COLORS[u.role] || "#475569" }]} />
+                  <View style={{ marginRight: 12 }}>
+                    <UserAvatar id={String(u.id)} name={u.displayName} size={42} />
+                    <View style={{ position: "absolute", bottom: -2, right: -2, width: 14, height: 14, borderRadius: 7, backgroundColor: ROLE_COLORS[u.role] || "#475569", borderWidth: 2, borderColor: "#1e293b" }} />
+                  </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>{u.displayName}</Text>
                     <Text style={styles.cardSub}>@{u.username}</Text>
@@ -347,6 +374,12 @@ export default function AdminDashboard() {
               <Text style={[styles.sectionTitle, { marginBottom: 12 }]}>All Conversations ({convos.length})</Text>
               {convos.map((c, i) => (
                 <View key={i} style={styles.card}>
+                  <View style={{ width: 52, height: 42, marginRight: 12 }}>
+                    <UserAvatar id={c.user1} name={getDN(c.user1)} size={32} />
+                    <View style={{ position: "absolute", bottom: 0, right: 0, borderRadius: 16, borderWidth: 2, borderColor: "#1e293b" }}>
+                      <UserAvatar id={c.user2} name={getDN(c.user2)} size={28} />
+                    </View>
+                  </View>
                   <Pressable style={{ flex: 1 }} onPress={() => { setSelectedConvo(c); setTab("messages"); }}>
                     <Text style={styles.cardTitle}>
                       <Text style={{ color: "#60a5fa" }}>{getDN(c.user1)}</Text>
@@ -402,6 +435,9 @@ export default function AdminDashboard() {
                 const mediaFileName = msg.fileName || msg.message.split("/").pop() || "file";
                 return (
                   <View key={msg.id} style={styles.msgCard}>
+                    <View style={{ marginRight: 10, paddingTop: 2 }}>
+                      <UserAvatar id={msg.sender} name={getDN(msg.sender)} size={34} />
+                    </View>
                     <View style={{ flex: 1 }}>
                       <View style={{ flexDirection: "row", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 4 }}>
                         <Text style={{ color: "#60a5fa", fontFamily: "Inter_600SemiBold", fontSize: 13 }}>{getDN(msg.sender)}</Text>
