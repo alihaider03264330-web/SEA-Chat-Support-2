@@ -62,7 +62,6 @@
     "expo-file-system": "^19.0.21",
     "expo-media-library": "^55.0.10",
     "expo-notifications": "^0.32.16",
-    "expo-sharing": "^55.0.14",
     "firebase": "^12.11.0",
     "socket.io-client": "^4.8.3"
   }

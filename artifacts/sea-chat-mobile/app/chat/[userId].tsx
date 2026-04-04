@@ -8,13 +8,13 @@ import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
 import * as MediaLibrary from "expo-media-library";
 import { router, useLocalSearchParams } from "expo-router";
-import * as Sharing from "expo-sharing";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   Dimensions,
   FlatList,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -109,10 +109,17 @@ async function downloadAndSave(
   mediaType: "image" | "pdf" | "video"
 ) {
   try {
+    if (mediaType === "pdf") {
+      await Linking.openURL(url).catch(() => {
+        Alert.alert("Cannot open", "Unable to open this file. Please try again.");
+      });
+      return;
+    }
+
     const cacheDir = FileSystem.cacheDirectory;
     if (!cacheDir) throw new Error("Storage not available on this device");
 
-    const ext = fileName.split(".").pop()?.toLowerCase() ?? (mediaType === "image" ? "jpg" : mediaType === "video" ? "mp4" : "pdf");
+    const ext = fileName.split(".").pop()?.toLowerCase() ?? (mediaType === "image" ? "jpg" : "mp4");
     const localPath = `${cacheDir}sea_${Date.now()}.${ext}`;
 
     const downloadRes = await FileSystem.downloadAsync(url, localPath, {
@@ -123,34 +130,22 @@ async function downloadAndSave(
       throw new Error(`Server returned ${downloadRes.status} for this file`);
     }
 
-    const uri = downloadRes.uri;
-
-    if (mediaType === "image" || mediaType === "video") {
-      const perm = await MediaLibrary.requestPermissionsAsync();
-      if (perm.status !== "granted") {
-        Alert.alert(
-          "Permission Required",
-          "Please allow gallery access to save files to your device.",
-          [{ text: "OK" }]
-        );
-        return;
-      }
-      const asset = await MediaLibrary.createAssetAsync(uri);
-      await MediaLibrary.createAlbumAsync("SEA Chat", asset, false).catch(() => {});
+    const perm = await MediaLibrary.requestPermissionsAsync();
+    if (perm.status !== "granted") {
       Alert.alert(
-        "✓ Saved to Gallery",
-        `${mediaType === "image" ? "Image" : "Video"} has been saved to your gallery.`,
+        "Permission Required",
+        "Please allow gallery access to save files to your device.",
         [{ text: "OK" }]
       );
-    } else {
-      const mimeType = ext === "pdf" ? "application/pdf" : "application/octet-stream";
-      const canShare = await Sharing.isAvailableAsync();
-      if (canShare) {
-        await Sharing.shareAsync(uri, { mimeType, dialogTitle: `Save ${fileName}` });
-      } else {
-        Alert.alert("Download saved", `File saved to: ${uri}`);
-      }
+      return;
     }
+    const asset = await MediaLibrary.createAssetAsync(downloadRes.uri);
+    await MediaLibrary.createAlbumAsync("SEA Chat", asset, false).catch(() => {});
+    Alert.alert(
+      "✓ Saved to Gallery",
+      `${mediaType === "image" ? "Image" : "Video"} has been saved to your gallery.`,
+      [{ text: "OK" }]
+    );
   } catch (err) {
     console.error("Download error:", err);
     Alert.alert("Download Failed", err instanceof Error ? err.message : "Could not download the file. Please try again.");
