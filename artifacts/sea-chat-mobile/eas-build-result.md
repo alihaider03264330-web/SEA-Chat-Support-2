@@ -30,8 +30,8 @@ Check the dashboard above for the download link once the build completes.
 ## Environment
 
 - **EAS CLI**: v18.4.0
-- **EXPO_TOKEN**: set (authenticated as `seachat` / alihaider03264330@gmail.com)
-- **Keystore**: Build Credentials TKlA6DPGzo (default, from Expo remote credentials)
+- **Account**: seachat (authenticated via EXPO_TOKEN)
+- **Keystore**: remote Android credentials (default, from Expo server)
 - **EXPO_PUBLIC_DOMAIN**: sea-chat-support--haidermali430.replit.app (from eas.json preview env)
 
 ---
