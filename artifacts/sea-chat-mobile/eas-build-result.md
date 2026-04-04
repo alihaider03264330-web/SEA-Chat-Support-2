@@ -1,31 +1,47 @@
 # EAS Android Build Result
 
-## Build Details
+## Latest Build (Preview Profile)
+
+- **Build ID**: 2846a609-c99e-4178-bfbc-0f7569e4c25b
+- **Platform**: Android
+- **Profile**: preview
+- **Build Type**: APK
+- **Status**: Queued / In Progress (submitted successfully)
+- **Version**: 1.2.0
+- **SDK Version**: 54.0.0
+- **Account**: seachat
+- **Submitted**: 4/4/2026
+
+## Build Links
+
+**Build Dashboard / Logs:**
+https://expo.dev/accounts/seachat/projects/sea-chat-mobile/builds/2846a609-c99e-4178-bfbc-0f7569e4c25b
+
+**APK Download URL (available once build finishes):**
+Check the dashboard above for the download link once the build completes.
+
+## Steps Performed to Enable This Build
+
+1. Initialized a standalone Git repository inside `artifacts/sea-chat-mobile/` (`git init`)
+2. Staged all project files and created an initial commit
+3. Ran `eas build --platform android --profile preview --non-interactive`
+4. EAS archived the project, uploaded it (1.1 MB), computed the project fingerprint, and queued the build
+
+## Environment
+
+- **EAS CLI**: v18.4.0
+- **EXPO_TOKEN**: set (authenticated as `seachat` / alihaider03264330@gmail.com)
+- **Keystore**: Build Credentials TKlA6DPGzo (default, from Expo remote credentials)
+- **EXPO_PUBLIC_DOMAIN**: sea-chat-support--haidermali430.replit.app (from eas.json preview env)
+
+---
+
+## Previous Build (Production Profile - alibhai2323 account)
 
 - **Build ID**: b0f0d6c4-6e2f-4c4f-a510-5815373a3eb8
 - **Platform**: Android
 - **Profile**: production
 - **Status**: finished (SUCCESS)
-- **Version**: 1.2.0
-- **SDK Version**: 54.0.0
 - **Account**: alibhai2323
-- **Started**: 4/3/2026, 9:42:45 PM
-- **Finished**: 4/3/2026, 10:05:17 PM
-
-## Download Links
-
-**APK Download URL:**
-https://expo.dev/artifacts/eas/nRgoqBjCyRFFCgjDSxk12o.apk
-
-**Build Dashboard / Logs:**
-https://expo.dev/accounts/alibhai2323/projects/sea-chat-mobile/builds/b0f0d6c4-6e2f-4c4f-a510-5815373a3eb8
-
-## What Was Fixed to Enable the Build
-
-The app's `package.json` used pnpm monorepo-specific syntax that EAS Build servers cannot resolve:
-- `catalog:` version references replaced with real version numbers (react: 19.1.0, react-dom: 19.1.0, @tanstack/react-query: ^5.90.21, zod: ^3.25.76)
-- `workspace:*` reference to `@workspace/api-client-react` removed (package not imported anywhere in app code)
-- `tsconfig.json` project reference to `../../lib/api-client-react` removed (path doesn't exist on EAS servers)
-- Package name changed from `@workspace/sea-chat-mobile` to `sea-chat-mobile`
-- Owner changed from `waqs` to `alibhai2323` in `app.json`
-- EAS project ID updated to `aa61743a-46c3-4283-8731-e2ea168a19d4` (under alibhai2323 account)
+- **APK**: https://expo.dev/artifacts/eas/nRgoqBjCyRFFCgjDSxk12o.apk
+- **Dashboard**: https://expo.dev/accounts/alibhai2323/projects/sea-chat-mobile/builds/b0f0d6c4-6e2f-4c4f-a510-5815373a3eb8
