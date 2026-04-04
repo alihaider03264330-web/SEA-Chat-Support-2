@@ -32,18 +32,21 @@ interface Convo { user1: string; user2: string; lastMessage: string; lastTime: s
 
 async function adminDownload(relativeUrl: string, fileName: string) {
   try {
+    const cacheDir = FileSystem.cacheDirectory;
+    if (!cacheDir) { Alert.alert("Error", "Storage not available."); return; }
     const fullUrl = relativeUrl.startsWith("http") ? relativeUrl : `${MEDIA_BASE}${relativeUrl}`;
     const ext = fileName.split(".").pop()?.toLowerCase() ?? "bin";
-    const localPath = `${FileSystem.cacheDirectory}admin_${Date.now()}.${ext}`;
-    const { uri } = await FileSystem.downloadAsync(fullUrl, localPath);
+    const localPath = `${cacheDir}admin_${Date.now()}.${ext}`;
+    const result = await FileSystem.downloadAsync(fullUrl, localPath);
+    if (result.status !== 200) throw new Error(`Server returned ${result.status}`);
     const canShare = await Sharing.isAvailableAsync();
     if (canShare) {
-      await Sharing.shareAsync(uri, { dialogTitle: `Save ${fileName}` });
+      await Sharing.shareAsync(result.uri, { dialogTitle: `Save ${fileName}` });
     } else {
       await Linking.openURL(fullUrl);
     }
-  } catch {
-    Alert.alert("Error", "Could not download the file.");
+  } catch (err) {
+    Alert.alert("Error", err instanceof Error ? err.message : "Could not download the file.");
   }
 }
 
@@ -97,11 +100,21 @@ export default function AdminDashboard() {
 
   const displayNameMap = useMemo(() => {
     const map = new Map<string, string>();
-    for (const u of users) map.set(u.username, u.displayName);
+    for (const u of users) {
+      map.set(String(u.id), u.displayName);
+      map.set(u.username, u.displayName);
+    }
     return map;
   }, [users]);
 
-  const getDN = (username: string) => displayNameMap.get(username) || username;
+  const usernameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const u of users) map.set(String(u.id), u.username);
+    return map;
+  }, [users]);
+
+  const getDN = (id: string) => displayNameMap.get(id) || id;
+  const getUN = (id: string) => usernameMap.get(id) || id;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -161,12 +174,23 @@ export default function AdminDashboard() {
     ]);
   }
 
+  async function deleteConversationMessages(user1: string, user2: string): Promise<void> {
+    try {
+      await adminFetch(`/conversations?user1=${user1}&user2=${user2}`, { method: "DELETE" });
+    } catch {
+      const msgs = await adminFetch<Message[]>(`/messages?user1=${user1}&user2=${user2}`);
+      await Promise.all(msgs.map(m => adminFetch(`/messages/${m.id}`, { method: "DELETE" }).catch(() => {})));
+    }
+  }
+
   async function handleDeleteConversation(convo: Convo) {
-    Alert.alert("Delete Conversation", `Delete all messages between @${convo.user1} and @${convo.user2}?`, [
+    const name1 = getDN(convo.user1);
+    const name2 = getDN(convo.user2);
+    Alert.alert("Delete Conversation", `Delete all messages between ${name1} and ${name2}?`, [
       { text: "Cancel", style: "cancel" },
       { text: "Delete All", style: "destructive", onPress: async () => {
         try {
-          await adminFetch(`/conversations?user1=${convo.user1}&user2=${convo.user2}`, { method: "DELETE" });
+          await deleteConversationMessages(convo.user1, convo.user2);
           load();
         }
         catch (e: unknown) { Alert.alert("Error", e instanceof Error ? e.message : "Failed"); }
@@ -180,7 +204,7 @@ export default function AdminDashboard() {
       { text: "Cancel", style: "cancel" },
       { text: "Delete All", style: "destructive", onPress: async () => {
         try {
-          await adminFetch(`/conversations?user1=${selectedConvo.user1}&user2=${selectedConvo.user2}`, { method: "DELETE" });
+          await deleteConversationMessages(selectedConvo.user1, selectedConvo.user2);
           setMessages([]);
         }
         catch (e: unknown) { Alert.alert("Error", e instanceof Error ? e.message : "Failed"); }
@@ -329,7 +353,7 @@ export default function AdminDashboard() {
                       <Text style={{ color: "#94a3b8" }}> ↔ </Text>
                       <Text style={{ color: "#34d399" }}>{getDN(c.user2)}</Text>
                     </Text>
-                    <Text style={[styles.cardSub, { color: "#475569" }]}>@{c.user1} ↔ @{c.user2}</Text>
+                    <Text style={[styles.cardSub, { color: "#475569" }]}>@{getUN(c.user1)} ↔ @{getUN(c.user2)}</Text>
                     <Text style={styles.cardSub} numberOfLines={1}>{c.lastMessage}</Text>
                     <Text style={[styles.cardSub, { fontSize: 11, marginTop: 2 }]}>{c.count} messages</Text>
                   </Pressable>
@@ -360,7 +384,7 @@ export default function AdminDashboard() {
                     <Text style={styles.sectionTitle}>
                       {getDN(selectedConvo.user1)} ↔ {getDN(selectedConvo.user2)}
                     </Text>
-                    <Text style={[styles.cardSub, { color: "#475569" }]}>@{selectedConvo.user1} ↔ @{selectedConvo.user2}</Text>
+                    <Text style={[styles.cardSub, { color: "#475569" }]}>@{getUN(selectedConvo.user1)} ↔ @{getUN(selectedConvo.user2)}</Text>
                   </View>
                   {messages.length > 0 && (
                     <Pressable style={styles.deleteAllBtn} onPress={handleDeleteAllMessages}>
@@ -381,10 +405,10 @@ export default function AdminDashboard() {
                     <View style={{ flex: 1 }}>
                       <View style={{ flexDirection: "row", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 4 }}>
                         <Text style={{ color: "#60a5fa", fontFamily: "Inter_600SemiBold", fontSize: 13 }}>{getDN(msg.sender)}</Text>
-                        <Text style={{ color: "#475569", fontSize: 11 }}>(@{msg.sender})</Text>
+                        <Text style={{ color: "#475569", fontSize: 11 }}>(@{getUN(msg.sender)})</Text>
                         <Text style={{ color: "#475569", fontSize: 11 }}>→</Text>
                         <Text style={{ color: "#34d399", fontFamily: "Inter_600SemiBold", fontSize: 13 }}>{getDN(msg.receiver)}</Text>
-                        <Text style={{ color: "#475569", fontSize: 11 }}>(@{msg.receiver})</Text>
+                        <Text style={{ color: "#475569", fontSize: 11 }}>(@{getUN(msg.receiver)})</Text>
                         {msg.type !== "text" && (
                           <View style={styles.typeBadge}>
                             <Text style={styles.typeBadgeText}>

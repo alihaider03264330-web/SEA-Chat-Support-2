@@ -100,14 +100,25 @@ async function downloadAndSave(
   mediaType: "image" | "pdf" | "video"
 ) {
   try {
+    const cacheDir = FileSystem.cacheDirectory;
+    if (!cacheDir) throw new Error("Storage not available on this device");
+
     const ext = fileName.split(".").pop()?.toLowerCase() ?? (mediaType === "image" ? "jpg" : mediaType === "video" ? "mp4" : "pdf");
-    const localPath = `${FileSystem.cacheDirectory}sea_${Date.now()}.${ext}`;
-    const downloadRes = await FileSystem.downloadAsync(url, localPath);
+    const localPath = `${cacheDir}sea_${Date.now()}.${ext}`;
+
+    const downloadRes = await FileSystem.downloadAsync(url, localPath, {
+      headers: { "Cache-Control": "no-cache" },
+    });
+
+    if (downloadRes.status !== 200) {
+      throw new Error(`Server returned ${downloadRes.status} for this file`);
+    }
+
     const uri = downloadRes.uri;
 
     if (mediaType === "image" || mediaType === "video") {
-      const { status } = await MediaLibrary.requestPermissionsAsync();
-      if (status !== "granted") {
+      const perm = await MediaLibrary.requestPermissionsAsync();
+      if (perm.status !== "granted") {
         Alert.alert(
           "Permission Required",
           "Please allow gallery access to save files to your device.",
@@ -115,7 +126,8 @@ async function downloadAndSave(
         );
         return;
       }
-      await MediaLibrary.saveToLibraryAsync(uri);
+      const asset = await MediaLibrary.createAssetAsync(uri);
+      await MediaLibrary.createAlbumAsync("SEA Chat", asset, false).catch(() => {});
       Alert.alert(
         "✓ Saved to Gallery",
         `${mediaType === "image" ? "Image" : "Video"} has been saved to your gallery.`,
@@ -132,7 +144,7 @@ async function downloadAndSave(
     }
   } catch (err) {
     console.error("Download error:", err);
-    Alert.alert("Download Failed", "Could not download the file. Please check your connection and try again.");
+    Alert.alert("Download Failed", err instanceof Error ? err.message : "Could not download the file. Please try again.");
   }
 }
 
