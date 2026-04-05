@@ -2,11 +2,11 @@
 
 ## Latest Build (v1.2.1 — Fix Download Crash + Pending Upload Banner)
 
-- **Build ID**: 98bcf2be-9cf4-4a0b-a507-e0781169b547
+- **Build ID**: 497cb582-7a3b-4cad-97cd-26dee048d190
 - **Platform**: Android
 - **Profile**: preview
-- **Build Type**: APK
-- **Status**: queued / building
+- **Distribution**: internal (APK)
+- **Status**: building / queued
 - **Version**: 1.2.1
 - **SDK Version**: 54.0.0
 - **Account**: seachat
@@ -14,15 +14,16 @@
 ## Build Links
 
 **Build Dashboard / Logs:**
-https://expo.dev/accounts/seachat/projects/sea-chat-mobile/builds/98bcf2be-9cf4-4a0b-a507-e0781169b547
+https://expo.dev/accounts/seachat/projects/sea-chat-mobile/builds/497cb582-7a3b-4cad-97cd-26dee048d190
 
 **APK Direct Download (available once build finishes):**
-Check the dashboard above — the APK link appears when status is "finished"
+Check the dashboard above — the APK download link appears when status shows "Finished"
 
 ## Changes in this build
 
 - **Download crash fixed:** Removed `expo-sharing` (incompatible with Expo SDK 54 — caused `NoSuchMethodError: getFilePermission()` crash). Replaced with `expo-media-library` for saving images/videos directly to gallery, and `Linking.openURL` for PDFs/other files
-- **Pending upload banner fixed:** The "Pending upload — will send when connection is restored" banner now correctly shows/hides based on actual queue state — it no longer gets stuck showing when the global queue processor is running and returns early
+- **Pending upload banner fixed:** The "Pending upload — will send when connection is restored" banner now correctly shows/hides based on actual queue state — no longer gets stuck
+- **eas.json fixed:** Added `"distribution": "internal"` to both preview and production profiles so APK builds are correctly served as internal distribution builds (fixes "No internal distribution build" error on expo.dev)
 
 ---
 
