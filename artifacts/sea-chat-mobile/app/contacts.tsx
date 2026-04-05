@@ -2,7 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -46,7 +46,7 @@ function avatarColor(id: number) {
   return AVATAR_COLORS[id % AVATAR_COLORS.length];
 }
 
-function ContactItem({
+const ContactItem = React.memo(function ContactItem({
   contact,
   onPress,
   unreadCount,
@@ -90,7 +90,7 @@ function ContactItem({
       )}
     </Pressable>
   );
-}
+});
 
 export default function ContactsScreen() {
   const insets = useSafeAreaInsets();
@@ -154,11 +154,27 @@ export default function ContactsScreen() {
     }
   };
 
-  const handleContactPress = async (contact: Contact) => {
+  const handleContactPress = useCallback(async (contact: Contact) => {
     await Haptics.selectionAsync();
     clearUnread(String(contact.id));
     router.push({ pathname: "/chat/[userId]", params: { userId: contact.id, userName: contact.displayName } });
-  };
+  }, [clearUnread]);
+
+  const sortedContacts = useMemo(() =>
+    [...contacts].sort((a, b) => {
+      const ua = unreadCounts[String(a.id)] ?? 0;
+      const ub = unreadCounts[String(b.id)] ?? 0;
+      return ub - ua;
+    }),
+  [contacts, unreadCounts]);
+
+  const renderContactItem = useCallback(({ item }: { item: Contact }) => (
+    <ContactItem
+      contact={item}
+      onPress={() => handleContactPress(item)}
+      unreadCount={unreadCounts[String(item.id)] ?? 0}
+    />
+  ), [handleContactPress, unreadCounts]);
 
   const tapCountRef = useRef(0);
   const tapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -219,19 +235,9 @@ export default function ContactsScreen() {
           </View>
         ) : (
           <FlatList
-            data={[...contacts].sort((a, b) => {
-              const ua = unreadCounts[String(a.id)] ?? 0;
-              const ub = unreadCounts[String(b.id)] ?? 0;
-              return ub - ua;
-            })}
+            data={sortedContacts}
             keyExtractor={(item) => item.id.toString()}
-            renderItem={({ item }) => (
-              <ContactItem
-                contact={item}
-                onPress={() => handleContactPress(item)}
-                unreadCount={unreadCounts[String(item.id)] ?? 0}
-              />
-            )}
+            renderItem={renderContactItem}
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}
@@ -243,6 +249,9 @@ export default function ContactsScreen() {
             ItemSeparatorComponent={() => <View style={styles.separator} />}
             contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
             showsVerticalScrollIndicator={false}
+            maxToRenderPerBatch={10}
+            windowSize={5}
+            removeClippedSubviews={true}
           />
         )}
       </View>

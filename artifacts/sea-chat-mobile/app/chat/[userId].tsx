@@ -12,7 +12,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ActivityIndicator,
   Alert,
-  Dimensions,
   FlatList,
   Linking,
   Modal,
@@ -23,6 +22,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -152,7 +152,7 @@ async function downloadAndSave(
   }
 }
 
-function MessageBubble({
+const MessageBubble = React.memo(function MessageBubble({
   msg,
   isMine,
 }: {
@@ -164,8 +164,7 @@ function MessageBubble({
   const [downloading, setDownloading] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const soundRef = useRef<Audio.Sound | null>(null);
-  const screenW = Dimensions.get("window").width;
-  const screenH = Dimensions.get("window").height;
+  const { width: screenW, height: screenH } = useWindowDimensions();
 
   const playVoice = async () => {
     try {
@@ -395,7 +394,7 @@ function MessageBubble({
       )}
     </View>
   );
-}
+});
 
 export default function ChatScreen() {
   const insets = useSafeAreaInsets();
@@ -839,7 +838,7 @@ export default function ChatScreen() {
     await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
 
-  const isMine = (msg: Message) => String(msg.sender) === String(user?.id);
+  const isMine = useCallback((msg: Message) => String(msg.sender) === String(user?.id), [user?.id]);
 
   const listItems = useMemo<ListItem[]>(() => {
     const result: ListItem[] = [];
@@ -855,6 +854,18 @@ export default function ChatScreen() {
     }
     return result;
   }, [messages]);
+
+  const renderChatItem = useCallback(({ item }: { item: ListItem }) =>
+    item.kind === "sep" ? (
+      <View style={styles.dateSep}>
+        <View style={styles.dateSepLine} />
+        <Text style={styles.dateSepText}>{item.label}</Text>
+        <View style={styles.dateSepLine} />
+      </View>
+    ) : (
+      <MessageBubble msg={item.msg} isMine={isMine(item.msg)} apiBase={apiBase} />
+    ),
+  [isMine, apiBase]);
 
   return (
     <View style={styles.container}>
@@ -881,22 +892,16 @@ export default function ChatScreen() {
         <FlatList
           data={listItems}
           keyExtractor={(item) => item.kind === "msg" ? item.msg.id.toString() : item.key}
-          renderItem={({ item }) =>
-            item.kind === "sep" ? (
-              <View style={styles.dateSep}>
-                <View style={styles.dateSepLine} />
-                <Text style={styles.dateSepText}>{item.label}</Text>
-                <View style={styles.dateSepLine} />
-              </View>
-            ) : (
-              <MessageBubble msg={item.msg} isMine={isMine(item.msg)} apiBase={apiBase} />
-            )
-          }
+          renderItem={renderChatItem}
           inverted
           contentContainerStyle={styles.messageList}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
+          maxToRenderPerBatch={10}
+          windowSize={10}
+          initialNumToRender={20}
+          removeClippedSubviews={Platform.OS !== "web"}
           ListEmptyComponent={
             <View style={styles.emptyChat}>
               <Feather name="message-circle" size={40} color={SEA.textLight} />
