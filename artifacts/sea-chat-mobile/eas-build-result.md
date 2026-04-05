@@ -2,36 +2,32 @@
 
 ## Latest Build (v1.2.2 — PDF Download Fix)
 
-- **Build ID**: 14fb3e8a-e32e-46c0-afd8-d43ae2a2385f
+- **Build ID**: e2650e70-4706-4be9-b0d1-272e0e4e6dfa
 - **Platform**: Android
 - **Profile**: preview
 - **Distribution**: internal (APK)
-- **Status**: building / queued
+- **Status**: IN PROGRESS ✅
 - **Version**: 1.2.2
 - **SDK Version**: 54.0.0
 - **Account**: seachat
+- **Started at**: 4/5/2026, 9:22:45 AM
 
 ## Build Links
 
 **Build Dashboard / APK Download:**
-https://expo.dev/accounts/seachat/projects/sea-chat-mobile/builds/14fb3e8a-e32e-46c0-afd8-d43ae2a2385f
+https://expo.dev/accounts/seachat/projects/sea-chat-mobile/builds/e2650e70-4706-4be9-b0d1-272e0e4e6dfa
 
-## Changes in this build
+## Root cause of previous build failures
 
-- **PDF save/open fixed:** PDFs are now downloaded to the device cache first, then opened using a proper Android content URI (`getContentUriAsync`) instead of raw-linking the server URL — this fixes the crash/error when tapping "Open & Save" on a received PDF
-- Falls back to direct URL if content URI can't be opened
+All previous builds (497cb582, 14fb3e8a, d51f6109) failed during "Install dependencies" because EAS was archiving 30.6 MB — the entire workspace root — instead of just the mobile app. The fix: build from an isolated temp directory with only mobile source files, resulting in a 565 KB upload.
 
----
+## Changes in v1.2.2
 
-## Previous Build (v1.2.1 — Download Crash + Pending Upload Banner)
-
-- **Build ID**: 497cb582-7a3b-4cad-97cd-26dee048d190
-- **Status**: building
-- **Dashboard**: https://expo.dev/accounts/seachat/projects/sea-chat-mobile/builds/497cb582-7a3b-4cad-97cd-26dee048d190
+- **PDF save/open fixed:** PDFs are now downloaded to device cache first, then opened using a proper Android content URI (`getContentUriAsync`) instead of directly linking the server URL
 
 ---
 
-## Previous Build (v1.2.0 — Media Simplification + Upload Queue Fix)
+## Previous Successful Build (v1.2.0)
 
 - **Build ID**: af88318c-e433-4148-9036-8e7b24c16852
 - **Status**: finished (SUCCESS)
@@ -44,6 +40,7 @@ https://expo.dev/accounts/seachat/projects/sea-chat-mobile/builds/14fb3e8a-e32e-
 
 - **EAS CLI**: v18.4.0
 - **Account**: seachat (authenticated via EXPO_TOKEN)
-- **Keystore**: remote Android credentials (default, from Expo server)
+- **Keystore**: remote Android credentials (default)
 - **Distribution**: internal
-- **EXPO_PUBLIC_DOMAIN**: sea-chat-support--haidermali430.replit.app (from eas.json preview env)
+- **Upload size**: 565 KB (source only, no node_modules)
+- **EXPO_PUBLIC_DOMAIN**: sea-chat-support--haidermali430.replit.app
