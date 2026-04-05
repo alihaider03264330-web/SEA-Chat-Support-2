@@ -770,11 +770,22 @@ export default function ChatScreen() {
   };
 
   const pickDocument = async () => {
-    const result = await DocumentPicker.getDocumentAsync({ type: "*/*" });
+    const result = await DocumentPicker.getDocumentAsync({ type: "*/*", copyToCacheDirectory: true });
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      await uploadAndSend(asset.uri, "pdf", asset.name, asset.mimeType ?? "application/octet-stream");
+      let finalUri = asset.uri;
+      const cacheDir = FileSystem.cacheDirectory;
+      if (cacheDir && !asset.uri.startsWith("file://")) {
+        try {
+          const ext = asset.name.split(".").pop()?.toLowerCase() ?? "pdf";
+          const destUri = `${cacheDir}sea_doc_${Date.now()}.${ext}`;
+          await FileSystem.copyAsync({ from: asset.uri, to: destUri });
+          finalUri = destUri;
+        } catch {
+        }
+      }
+      await uploadAndSend(finalUri, "pdf", asset.name, asset.mimeType ?? "application/octet-stream");
     }
   };
 

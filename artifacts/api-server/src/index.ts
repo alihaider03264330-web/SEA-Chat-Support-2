@@ -21,6 +21,8 @@ if (Number.isNaN(port) || port <= 0) {
 }
 
 const httpServer = createServer(app);
+httpServer.timeout = 60 * 60 * 1000;
+httpServer.keepAliveTimeout = 65 * 1000;
 initSocket(httpServer);
 
 httpServer.listen(port, () => {

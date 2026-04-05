@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as FileSystem from "expo-file-system/legacy";
 import { push, ref } from "firebase/database";
 import { rtdb } from "./firebase";
 
@@ -113,7 +114,7 @@ export function uploadWithProgress(
     xhr.onerror = () => reject(new Error("Network error during upload"));
     xhr.ontimeout = () => reject(new Error("Upload timed out"));
 
-    xhr.timeout = 5 * 60 * 1000;
+    xhr.timeout = 60 * 60 * 1000;
 
     const formData = new FormData();
     formData.append("file", { uri, name: fileName, type: mimeType } as unknown as Blob);
@@ -144,21 +145,27 @@ export async function processGlobalUploadQueue(
 
     for (const item of myPending) {
       try {
-        const result = await uploadWithProgress(
-          uploadUrl,
-          item.uri,
-          item.fileName,
-          item.mimeType,
-          item.fileType,
-          token
-        );
+        const uploadResult = await FileSystem.uploadAsync(uploadUrl, item.uri, {
+          httpMethod: "POST",
+          uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+          fieldName: "file",
+          mimeType: item.mimeType,
+          parameters: { type: item.fileType },
+          headers: { Authorization: `Bearer ${token}` },
+          sessionType: FileSystem.FileSystemSessionType.BACKGROUND,
+        });
 
-        const resolvedFileName = item.fileName || result.fileName || null;
+        if (uploadResult.status < 200 || uploadResult.status >= 300) {
+          throw new Error(`Upload failed with status ${uploadResult.status}`);
+        }
+
+        const json = JSON.parse(uploadResult.body) as { url: string; fileName: string };
+        const resolvedFileName = item.fileName || json.fileName || null;
 
         const newMsgRef = await push(ref(rtdb, `/chats/${item.chatId}/messages`), {
           sender: item.senderId,
           receiver: item.receiverId,
-          message: result.url,
+          message: json.url,
           type: item.fileType,
           fileName: resolvedFileName,
           isSeen: false,
@@ -172,7 +179,7 @@ export async function processGlobalUploadQueue(
             body: JSON.stringify({
               sender: item.senderId,
               receiver: item.receiverId,
-              message: result.url,
+              message: json.url,
               type: item.fileType,
               fileName: resolvedFileName,
             }),
