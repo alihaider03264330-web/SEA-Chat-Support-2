@@ -1,3 +1,12 @@
 {
-  "expo": {}
+  "expo": {
+    "extra": {
+      "eas": {
+        "projectId": "ea161bbf-2069-4aab-b46e-561132f1d6ba"
+      }
+    },
+    "android": {
+      "package": "com.seachatsupport"
+    }
+  }
 }

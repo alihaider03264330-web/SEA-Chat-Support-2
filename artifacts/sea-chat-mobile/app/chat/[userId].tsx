@@ -7,7 +7,9 @@ import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
 import * as MediaLibrary from "expo-media-library";
+import * as Notifications from "expo-notifications";
 import { router, useLocalSearchParams } from "expo-router";
+import * as Sharing from "expo-sharing";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -120,17 +122,23 @@ async function downloadAndSave(
         const savePath = `${dlDir}${Date.now()}_${safeFileName}`;
         const downloadRes = await FileSystem.downloadAsync(url, savePath);
         if (downloadRes.status === 200) {
+          const localPath = downloadRes.uri;
+          const canShare = await Sharing.isAvailableAsync();
           Alert.alert(
             "PDF Saved",
-            `"${fileName}" has been saved to your device. You can find it in the Files app under SEAChatDL.`,
+            `"${fileName}" has been saved to your device.`,
             [
               {
                 text: "Open",
                 onPress: async () => {
                   try {
-                    await Linking.openURL(url);
+                    if (canShare) {
+                      await Sharing.shareAsync(localPath, { mimeType: "application/pdf", UTI: "com.adobe.pdf" });
+                    } else {
+                      await Linking.openURL(localPath);
+                    }
                   } catch {
-                    Alert.alert("Cannot open", "Please open it from your Files app.");
+                    Alert.alert("Cannot open", "Please open it from your Files app under SEAChatDL.");
                   }
                 },
               },
@@ -138,6 +146,20 @@ async function downloadAndSave(
             ]
           );
           return;
+        }
+      }
+      // Fallback: try sharing directly from the remote URL
+      const canShare = await Sharing.isAvailableAsync();
+      if (canShare) {
+        // Download to cache then share
+        const cacheDir = FileSystem.cacheDirectory;
+        if (cacheDir) {
+          const tempPath = `${cacheDir}${Date.now()}_${safeFileName}`;
+          const dlRes = await FileSystem.downloadAsync(url, tempPath).catch(() => null);
+          if (dlRes && dlRes.status === 200) {
+            await Sharing.shareAsync(dlRes.uri, { mimeType: "application/pdf", UTI: "com.adobe.pdf" });
+            return;
+          }
         }
       }
       await Linking.openURL(url).catch(() => {
@@ -188,6 +210,7 @@ const MessageBubble = React.memo(function MessageBubble({
   apiBase: string;
 }) {
   const [playing, setPlaying] = useState(false);
+  const [loadingVoice, setLoadingVoice] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const soundRef = useRef<Audio.Sound | null>(null);
@@ -202,22 +225,33 @@ const MessageBubble = React.memo(function MessageBubble({
         setPlaying(false);
         return;
       }
-      await Audio.setAudioModeAsync({ allowsRecordingIOS: false, playsInSilentModeIOS: true });
+      setLoadingVoice(true);
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: false,
+        playsInSilentModeIOS: true,
+        staysActiveInBackground: false,
+        shouldDuckAndroid: true,
+      });
       const url = msg.message.startsWith("http")
         ? msg.message
         : `https://${process.env.EXPO_PUBLIC_DOMAIN}${msg.message}`;
-      const { sound } = await Audio.Sound.createAsync({ uri: url });
+      const { sound } = await Audio.Sound.createAsync(
+        { uri: url },
+        { shouldPlay: true, progressUpdateIntervalMillis: 100 },
+        async (status) => {
+          if (status.isLoaded && status.didJustFinish) {
+            setPlaying(false);
+            await sound.unloadAsync();
+            soundRef.current = null;
+          }
+        },
+        false // downloadFirst = false → stream immediately without waiting for full download
+      );
       soundRef.current = sound;
+      setLoadingVoice(false);
       setPlaying(true);
-      await sound.playAsync();
-      sound.setOnPlaybackStatusUpdate(async (status) => {
-        if (status.isLoaded && status.didJustFinish) {
-          setPlaying(false);
-          await sound.unloadAsync();
-          soundRef.current = null;
-        }
-      });
     } catch {
+      setLoadingVoice(false);
       setPlaying(false);
     }
   };
@@ -302,7 +336,11 @@ const MessageBubble = React.memo(function MessageBubble({
       )}
 
       {msg.type === "pdf" && (
-        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.pdfBubble]}>
+        <Pressable
+          onPress={() => handleDownload("pdf")}
+          disabled={downloading}
+          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.pdfBubble]}
+        >
           <View style={styles.pdfRow}>
             <View style={[styles.pdfIconWrap, { backgroundColor: isMine ? "rgba(255,255,255,0.2)" : "#EEF0F8" }]}>
               <Feather name="file-text" size={22} color={isMine ? SEA.white : SEA.navyMid} />
@@ -335,7 +373,7 @@ const MessageBubble = React.memo(function MessageBubble({
             </Text>
             <SeenTick isSeen={msg.isSeen} isMine={isMine} />
           </View>
-        </View>
+        </Pressable>
       )}
 
       {msg.type === "video" && (
@@ -389,9 +427,13 @@ const MessageBubble = React.memo(function MessageBubble({
 
       {msg.type === "voice" && (
         <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}>
-          <Pressable onPress={playVoice} style={styles.voiceRow}>
+          <Pressable onPress={playVoice} style={styles.voiceRow} disabled={loadingVoice}>
             <View style={[styles.playBtn, { backgroundColor: isMine ? "rgba(255,255,255,0.2)" : SEA.navyMid }]}>
-              <Feather name={playing ? "square" : "play"} size={18} color={SEA.white} />
+              {loadingVoice ? (
+                <ActivityIndicator size="small" color={SEA.white} />
+              ) : (
+                <Feather name={playing ? "square" : "play"} size={18} color={SEA.white} />
+              )}
             </View>
             <View style={styles.waveform}>
               {[...Array(12)].map((_, i) => (
@@ -686,6 +728,29 @@ export default function ChatScreen() {
     const timestamp = new Date().toISOString();
     const uploadId = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
 
+    // Show a persistent notification so Android keeps the upload process alive when app is backgrounded
+    let notifId: string | undefined;
+    try {
+      const { status } = await Notifications.getPermissionsAsync();
+      if (status === "granted" || (await Notifications.requestPermissionsAsync()).status === "granted") {
+        await Notifications.setNotificationChannelAsync("uploads", {
+          name: "File Uploads",
+          importance: Notifications.AndroidImportance.LOW,
+          sound: null,
+        }).catch(() => {});
+        notifId = await Notifications.scheduleNotificationAsync({
+          content: {
+            title: "Sending file…",
+            body: `Uploading ${fileType === "pdf" ? "document" : fileType} — please wait`,
+            sticky: true,
+            autoDismiss: false,
+            data: { uploadId },
+          },
+          trigger: null,
+        }).catch(() => undefined);
+      }
+    } catch {}
+
     // Copy file to documentDirectory so it persists if the app is closed mid-upload
     let persistentUri = uri;
     try {
@@ -781,6 +846,10 @@ export default function ChatScreen() {
         );
       }
     } finally {
+      // Dismiss the upload notification now that we're done
+      if (notifId) {
+        Notifications.dismissNotificationAsync(notifId).catch(() => {});
+      }
       setSending(false);
       setSendingType(null);
       setUploadProgress(null);
@@ -933,7 +1002,6 @@ export default function ChatScreen() {
             <Text style={styles.headerAvatarText}>{getInitials(userName ?? "?")}</Text>
           </View>
           <View style={styles.headerInfo}>
-            <Text style={styles.headerAppName} numberOfLines={1}>Spiritual Ethics Academy</Text>
             <Text style={styles.headerName} numberOfLines={1}>{userName}</Text>
             <View style={styles.statusRow}>
               <View style={[styles.statusDot, { backgroundColor: connected ? "#4CAF50" : "#9E9E9E" }]} />
