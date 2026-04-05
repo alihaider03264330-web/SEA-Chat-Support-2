@@ -36,6 +36,7 @@ import {
   getUploadQueue,
   incrementUploadRetry,
   isGlobalQueueProcessing,
+  uploadWithProgress,
   type UploadProgress,
 } from "@/lib/uploadQueue";
 
@@ -212,6 +213,7 @@ const MessageBubble = React.memo(function MessageBubble({
   const [playing, setPlaying] = useState(false);
   const [loadingVoice, setLoadingVoice] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [pdfDownloadPct, setPdfDownloadPct] = useState<number | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const soundRef = useRef<Audio.Sound | null>(null);
   const { width: screenW, height: screenH } = useWindowDimensions();
@@ -277,6 +279,71 @@ const MessageBubble = React.memo(function MessageBubble({
   const handleDownload = async (type: "image" | "pdf" | "video") => {
     if (downloading) return;
     setDownloading(true);
+
+    if (type === "pdf") {
+      // PDF: download with progress tracking and save to documents
+      try {
+        const safeFileName = displayFileName.replace(/[^a-zA-Z0-9._-]/g, "_");
+        const docDir = FileSystem.documentDirectory;
+        const dlDir = docDir ? `${docDir}SEAChatDL/` : null;
+        if (!dlDir) throw new Error("Storage not available");
+        await FileSystem.makeDirectoryAsync(dlDir, { intermediates: true }).catch(() => {});
+        const savePath = `${dlDir}${Date.now()}_${safeFileName}`;
+        setPdfDownloadPct(0);
+
+        const resumable = FileSystem.createDownloadResumable(
+          mediaUrl,
+          savePath,
+          {},
+          (downloadProgress) => {
+            const { totalBytesWritten, totalBytesExpectedToWrite } = downloadProgress;
+            if (totalBytesExpectedToWrite > 0) {
+              const pct = Math.round((totalBytesWritten / totalBytesExpectedToWrite) * 100);
+              setPdfDownloadPct(Math.min(pct, 99));
+            }
+          }
+        );
+
+        const result = await resumable.downloadAsync();
+        setPdfDownloadPct(100);
+
+        if (result && result.status === 200) {
+          const localPath = result.uri;
+          const canShare = await Sharing.isAvailableAsync();
+          setPdfDownloadPct(null);
+          Alert.alert(
+            "Downloaded",
+            `"${displayFileName}" saved to your device (Documents/SEAChatDL).`,
+            [
+              {
+                text: "Open",
+                onPress: async () => {
+                  try {
+                    if (canShare) {
+                      await Sharing.shareAsync(localPath, { mimeType: "application/pdf", UTI: "com.adobe.pdf" });
+                    } else {
+                      await Linking.openURL(localPath);
+                    }
+                  } catch {
+                    Alert.alert("Cannot open", "Please open the file from your Files app under SEAChatDL.");
+                  }
+                },
+              },
+              { text: "OK", style: "cancel" },
+            ]
+          );
+        } else {
+          throw new Error("Download failed");
+        }
+      } catch (err) {
+        setPdfDownloadPct(null);
+        Alert.alert("Download Failed", err instanceof Error ? err.message : "Could not download the file. Please try again.");
+      } finally {
+        setDownloading(false);
+      }
+      return;
+    }
+
     await downloadAndSave(mediaUrl, displayFileName, type);
     setDownloading(false);
   };
@@ -343,7 +410,11 @@ const MessageBubble = React.memo(function MessageBubble({
         >
           <View style={styles.pdfRow}>
             <View style={[styles.pdfIconWrap, { backgroundColor: isMine ? "rgba(255,255,255,0.2)" : "#EEF0F8" }]}>
-              <Feather name="file-text" size={22} color={isMine ? SEA.white : SEA.navyMid} />
+              {downloading ? (
+                <ActivityIndicator size="small" color={isMine ? SEA.white : SEA.navyMid} />
+              ) : (
+                <Feather name="file-text" size={22} color={isMine ? SEA.white : SEA.navyMid} />
+              )}
             </View>
             <View style={styles.pdfTextCol}>
               <Text
@@ -353,18 +424,26 @@ const MessageBubble = React.memo(function MessageBubble({
               >
                 {displayFileName}
               </Text>
-              <Pressable
-                onPress={() => handleDownload("pdf")}
-                style={[styles.mediaBtnSmall, { paddingHorizontal: 12, paddingVertical: 6, marginTop: 8, backgroundColor: isMine ? "rgba(255,255,255,0.18)" : "#dbeafe", borderRadius: 8 }]}
-                disabled={downloading}
-              >
-                {downloading ? (
-                  <ActivityIndicator size="small" color={isMine ? "#fff" : "#2563eb"} />
-                ) : (
+
+              {pdfDownloadPct !== null ? (
+                <View style={{ marginTop: 8 }}>
+                  <View style={{ height: 4, backgroundColor: isMine ? "rgba(255,255,255,0.25)" : "#CBD5E1", borderRadius: 2, overflow: "hidden" }}>
+                    <View style={{ height: 4, width: `${pdfDownloadPct}%`, backgroundColor: isMine ? "#fff" : SEA.navyMid, borderRadius: 2 }} />
+                  </View>
+                  <Text style={{ color: isMine ? "rgba(255,255,255,0.8)" : SEA.textSecondary, fontSize: 11, marginTop: 3, fontFamily: "Inter_500Medium" }}>
+                    Downloading… {pdfDownloadPct}%
+                  </Text>
+                </View>
+              ) : (
+                <Pressable
+                  onPress={() => handleDownload("pdf")}
+                  style={[styles.mediaBtnSmall, { paddingHorizontal: 12, paddingVertical: 6, marginTop: 8, backgroundColor: isMine ? "rgba(255,255,255,0.18)" : "#dbeafe", borderRadius: 8 }]}
+                  disabled={downloading}
+                >
                   <Feather name="download" size={13} color={isMine ? "#fff" : "#2563eb"} />
-                )}
-                <Text style={[styles.mediaBtnSmallText, { color: isMine ? "#fff" : "#2563eb", fontWeight: "700" }]}>Open & Save</Text>
-              </Pressable>
+                  <Text style={[styles.mediaBtnSmallText, { color: isMine ? "#fff" : "#2563eb", fontWeight: "700" }]}>Download</Text>
+                </Pressable>
+              )}
             </View>
           </View>
           <View style={styles.timeTick}>
@@ -781,22 +860,17 @@ export default function ChatScreen() {
     try {
       const uploadUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api/media/upload`;
 
-      // Use FileSystem.uploadAsync with BACKGROUND session so upload continues when app is backgrounded
-      const uploadResult = await FileSystem.uploadAsync(uploadUrl, persistentUri, {
-        httpMethod: "POST",
-        uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-        fieldName: "file",
+      // Use XHR with progress tracking so we can show 1-100% upload progress
+      setUploadProgress({ loaded: 0, total: 1, percent: 1 });
+      const json = await uploadWithProgress(
+        uploadUrl,
+        persistentUri,
+        name,
         mimeType,
-        parameters: { type: fileType },
-        headers: { Authorization: `Bearer ${token ?? ""}` },
-        sessionType: FileSystem.FileSystemSessionType.BACKGROUND,
-      });
-
-      if (uploadResult.status < 200 || uploadResult.status >= 300) {
-        throw new Error(`Upload failed with status ${uploadResult.status}`);
-      }
-
-      const json = JSON.parse(uploadResult.body) as { url: string; fileName: string };
+        fileType,
+        token ?? "",
+        (progress) => setUploadProgress(progress)
+      );
       const resolvedFileName = name || json.fileName || null;
 
       const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), {
@@ -1047,17 +1121,15 @@ export default function ChatScreen() {
             <ActivityIndicator size="small" color={SEA.navyMid} />
             <View style={{ flex: 1 }}>
               <Text style={styles.sendingBannerText}>
-                {sendingType === "image" ? "Uploading image..." :
-                 sendingType === "video" ? "Uploading video..." :
-                 sendingType === "pdf" ? "Uploading file..." :
-                 "Uploading voice note..."}
-                {uploadProgress ? ` ${uploadProgress.percent}%` : ""}
+                {sendingType === "image" ? "Uploading image" :
+                 sendingType === "video" ? "Uploading video" :
+                 sendingType === "pdf" ? "Uploading file" :
+                 "Uploading voice note"}
+                {uploadProgress ? ` — ${uploadProgress.percent}%` : "…"}
               </Text>
-              {uploadProgress && uploadProgress.total > 0 && (
-                <View style={styles.progressBar}>
-                  <View style={[styles.progressFill, { width: `${uploadProgress.percent}%` }]} />
-                </View>
-              )}
+              <View style={styles.progressBar}>
+                <View style={[styles.progressFill, { width: uploadProgress ? `${uploadProgress.percent}%` : "2%" }]} />
+              </View>
             </View>
           </View>
         )}

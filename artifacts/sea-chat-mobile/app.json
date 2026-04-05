@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "SEA Chat",
+    "name": "sea.chatsupport",
     "slug": "sea-chat-mobile",
-    "version": "1.2.3",
+    "version": "1.2.4",
     "orientation": "portrait",
     "icon": "./assets/images/logo.jpg",
     "scheme": "sea-chat-mobile",
