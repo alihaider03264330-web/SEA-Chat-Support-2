@@ -36,7 +36,6 @@ import {
   getUploadQueue,
   incrementUploadRetry,
   isGlobalQueueProcessing,
-  uploadWithProgress,
   type UploadProgress,
 } from "@/lib/uploadQueue";
 
@@ -281,14 +280,12 @@ const MessageBubble = React.memo(function MessageBubble({
     setDownloading(true);
 
     if (type === "pdf") {
-      // PDF: download with progress tracking and save to documents
       try {
         const safeFileName = displayFileName.replace(/[^a-zA-Z0-9._-]/g, "_");
-        const docDir = FileSystem.documentDirectory;
-        const dlDir = docDir ? `${docDir}SEAChatDL/` : null;
-        if (!dlDir) throw new Error("Storage not available");
-        await FileSystem.makeDirectoryAsync(dlDir, { intermediates: true }).catch(() => {});
-        const savePath = `${dlDir}${Date.now()}_${safeFileName}`;
+        // Use cacheDirectory — it's always writable and shareable on both iOS & Android
+        const cacheDir = FileSystem.cacheDirectory;
+        if (!cacheDir) throw new Error("Storage not available on this device");
+        const savePath = `${cacheDir}${Date.now()}_${safeFileName}`;
         setPdfDownloadPct(0);
 
         const resumable = FileSystem.createDownloadResumable(
@@ -300,6 +297,9 @@ const MessageBubble = React.memo(function MessageBubble({
             if (totalBytesExpectedToWrite > 0) {
               const pct = Math.round((totalBytesWritten / totalBytesExpectedToWrite) * 100);
               setPdfDownloadPct(Math.min(pct, 99));
+            } else {
+              // Server didn't send Content-Length — show indeterminate pulsing progress
+              setPdfDownloadPct((prev) => Math.min((prev ?? 0) + 5, 80));
             }
           }
         );
@@ -307,37 +307,34 @@ const MessageBubble = React.memo(function MessageBubble({
         const result = await resumable.downloadAsync();
         setPdfDownloadPct(100);
 
-        if (result && result.status === 200) {
-          const localPath = result.uri;
-          const canShare = await Sharing.isAvailableAsync();
-          setPdfDownloadPct(null);
-          Alert.alert(
-            "Downloaded",
-            `"${displayFileName}" saved to your device (Documents/SEAChatDL).`,
-            [
-              {
-                text: "Open",
-                onPress: async () => {
-                  try {
-                    if (canShare) {
-                      await Sharing.shareAsync(localPath, { mimeType: "application/pdf", UTI: "com.adobe.pdf" });
-                    } else {
-                      await Linking.openURL(localPath);
-                    }
-                  } catch {
-                    Alert.alert("Cannot open", "Please open the file from your Files app under SEAChatDL.");
-                  }
-                },
-              },
-              { text: "OK", style: "cancel" },
-            ]
-          );
+        if (!result || result.status < 200 || result.status >= 300) {
+          throw new Error(`Server returned status ${result?.status ?? "unknown"}`);
+        }
+
+        const localUri = result.uri;
+        setPdfDownloadPct(null);
+
+        // shareAsync works on both iOS and Android — opens the native share sheet
+        // so the user can open with any PDF app or save to Files / Downloads
+        const canShare = await Sharing.isAvailableAsync();
+        if (canShare) {
+          await Sharing.shareAsync(localUri, {
+            mimeType: "application/pdf",
+            UTI: "com.adobe.pdf",
+            dialogTitle: `Save or open ${displayFileName}`,
+          });
         } else {
-          throw new Error("Download failed");
+          // Last resort — open in browser/viewer via URL
+          await Linking.openURL(mediaUrl).catch(() => {
+            Alert.alert("Cannot open", "No PDF viewer found on this device.");
+          });
         }
       } catch (err) {
         setPdfDownloadPct(null);
-        Alert.alert("Download Failed", err instanceof Error ? err.message : "Could not download the file. Please try again.");
+        Alert.alert(
+          "Download Failed",
+          err instanceof Error ? err.message : "Could not download the file. Please try again."
+        );
       } finally {
         setDownloading(false);
       }
@@ -857,20 +854,36 @@ export default function ChatScreen() {
       timestamp,
     });
 
+    // Simulated progress timer — increments 1–90% while background upload runs
+    let simPct = 1;
+    setUploadProgress({ loaded: 0, total: 100, percent: 1 });
+    const progressTimer = setInterval(() => {
+      simPct = Math.min(simPct + 2, 90);
+      setUploadProgress({ loaded: simPct, total: 100, percent: simPct });
+    }, 600);
+
     try {
       const uploadUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api/media/upload`;
 
-      // Use XHR with progress tracking so we can show 1-100% upload progress
-      setUploadProgress({ loaded: 0, total: 1, percent: 1 });
-      const json = await uploadWithProgress(
-        uploadUrl,
-        persistentUri,
-        name,
+      // BACKGROUND session — upload continues even when the app is closed or minimised
+      const uploadResult = await FileSystem.uploadAsync(uploadUrl, persistentUri, {
+        httpMethod: "POST",
+        uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+        fieldName: "file",
         mimeType,
-        fileType,
-        token ?? "",
-        (progress) => setUploadProgress(progress)
-      );
+        parameters: { type: fileType },
+        headers: { Authorization: `Bearer ${token ?? ""}` },
+        sessionType: FileSystem.FileSystemSessionType.BACKGROUND,
+      });
+
+      clearInterval(progressTimer);
+      setUploadProgress({ loaded: 100, total: 100, percent: 100 });
+
+      if (uploadResult.status < 200 || uploadResult.status >= 300) {
+        throw new Error(`Upload failed with status ${uploadResult.status}`);
+      }
+
+      const json = JSON.parse(uploadResult.body) as { url: string; fileName: string };
       const resolvedFileName = name || json.fileName || null;
 
       const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), {
@@ -901,26 +914,22 @@ export default function ChatScreen() {
       }).catch(() => {});
 
       await dequeueUpload(uploadId);
-      // Clean up the persistent copy after successful upload
       FileSystem.deleteAsync(persistentUri, { idempotent: true }).catch(() => {});
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Unknown error";
-      if (msg.toLowerCase().includes("network") || msg.includes("timed out") || msg.includes("status")) {
-        setHasPendingUploads(true);
+      clearInterval(progressTimer);
+      // Queue the upload — background session will retry when app reopens
+      setHasPendingUploads(true);
+      const errMsg = err instanceof Error ? err.message : "Unknown error";
+      // Only show an alert for non-cancellation errors
+      if (!errMsg.includes("cancelled") && !errMsg.includes("aborted")) {
         Alert.alert(
           "Upload Queued",
-          "Your file will be sent automatically when you reopen the app or restore your connection."
-        );
-      } else {
-        await dequeueUpload(uploadId);
-        FileSystem.deleteAsync(persistentUri, { idempotent: true }).catch(() => {});
-        Alert.alert(
-          "Upload Failed",
-          `Could not send the ${fileType === "pdf" ? "file" : fileType}. Please try again.\n\n${msg}`
+          "Could not complete the upload right now. It will automatically retry when the connection is restored."
         );
       }
     } finally {
-      // Dismiss the upload notification now that we're done
+      clearInterval(progressTimer);
+      // Dismiss the upload notification
       if (notifId) {
         Notifications.dismissNotificationAsync(notifId).catch(() => {});
       }
