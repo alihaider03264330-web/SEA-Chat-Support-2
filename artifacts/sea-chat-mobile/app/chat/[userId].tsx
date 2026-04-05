@@ -34,7 +34,6 @@ import {
   getUploadQueue,
   incrementUploadRetry,
   isGlobalQueueProcessing,
-  uploadWithProgress,
   type UploadProgress,
 } from "@/lib/uploadQueue";
 
@@ -113,22 +112,37 @@ async function downloadAndSave(
     if (!cacheDir) throw new Error("Storage not available on this device");
 
     if (mediaType === "pdf") {
-      const ext = fileName.split(".").pop()?.toLowerCase() ?? "pdf";
-      const localPath = `${cacheDir}sea_${Date.now()}.${ext}`;
-      const downloadRes = await FileSystem.downloadAsync(url, localPath);
-      if (downloadRes.status !== 200) {
-        throw new Error(`Server returned ${downloadRes.status} for this file`);
+      const safeFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const docDir = FileSystem.documentDirectory;
+      const dlDir = docDir ? `${docDir}SEAChatDL/` : null;
+      if (dlDir) {
+        await FileSystem.makeDirectoryAsync(dlDir, { intermediates: true }).catch(() => {});
+        const savePath = `${dlDir}${Date.now()}_${safeFileName}`;
+        const downloadRes = await FileSystem.downloadAsync(url, savePath);
+        if (downloadRes.status === 200) {
+          Alert.alert(
+            "PDF Saved",
+            `"${fileName}" has been saved to your device. You can find it in the Files app under SEAChatDL.`,
+            [
+              {
+                text: "Open",
+                onPress: async () => {
+                  try {
+                    await Linking.openURL(url);
+                  } catch {
+                    Alert.alert("Cannot open", "Please open it from your Files app.");
+                  }
+                },
+              },
+              { text: "OK", style: "cancel" },
+            ]
+          );
+          return;
+        }
       }
-      let openUri = downloadRes.uri;
-      if (Platform.OS === "android") {
-        openUri = await FileSystem.getContentUriAsync(downloadRes.uri);
-      }
-      const canOpen = await Linking.canOpenURL(openUri).catch(() => false);
-      if (canOpen) {
-        await Linking.openURL(openUri);
-      } else {
-        await Linking.openURL(url);
-      }
+      await Linking.openURL(url).catch(() => {
+        Alert.alert("Cannot open", "Unable to open this PDF. Please try again.");
+      });
       return;
     }
 
@@ -510,23 +524,29 @@ export default function ChatScreen() {
       setSendingType(item.fileType);
       try {
         const uploadUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api/media/upload`;
-        const result = await uploadWithProgress(
-          uploadUrl,
-          item.uri,
-          item.fileName,
-          item.mimeType,
-          item.fileType,
-          token,
-          (p) => setUploadProgress(p)
-        );
-        const resolvedFileName = item.fileName || result.fileName || null;
+        const uploadResult = await FileSystem.uploadAsync(uploadUrl, item.uri, {
+          httpMethod: "POST",
+          uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+          fieldName: "file",
+          mimeType: item.mimeType,
+          parameters: { type: item.fileType },
+          headers: { Authorization: `Bearer ${token}` },
+          sessionType: FileSystem.FileSystemSessionType.BACKGROUND,
+        });
+
+        if (uploadResult.status < 200 || uploadResult.status >= 300) {
+          throw new Error(`Upload failed with status ${uploadResult.status}`);
+        }
+
+        const json = JSON.parse(uploadResult.body) as { url: string; fileName: string };
+        const resolvedFileName = item.fileName || json.fileName || null;
         const chatId = item.chatId;
         const timestamp = item.timestamp;
 
         const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), {
           sender: String(user.id),
           receiver: String(userId),
-          message: result.url,
+          message: json.url,
           type: item.fileType,
           fileName: resolvedFileName,
           isSeen: false,
@@ -539,7 +559,7 @@ export default function ChatScreen() {
           body: JSON.stringify({
             sender: String(user.id),
             receiver: userId,
-            message: result.url,
+            message: json.url,
             type: item.fileType,
             fileName: resolvedFileName,
           }),
@@ -551,6 +571,7 @@ export default function ChatScreen() {
         }).catch(() => {});
 
         await dequeueUpload(item.id);
+        FileSystem.deleteAsync(item.uri, { idempotent: true }).catch(() => {});
       } catch {
         const shouldRetry = await incrementUploadRetry(item.id);
         if (!shouldRetry) {
@@ -665,9 +686,23 @@ export default function ChatScreen() {
     const timestamp = new Date().toISOString();
     const uploadId = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
 
+    // Copy file to documentDirectory so it persists if the app is closed mid-upload
+    let persistentUri = uri;
+    try {
+      const docDir = FileSystem.documentDirectory;
+      if (docDir) {
+        const ext = name.split(".").pop()?.toLowerCase() ?? "bin";
+        const persistPath = `${docDir}sea_upload_${uploadId}.${ext}`;
+        await FileSystem.copyAsync({ from: uri, to: persistPath });
+        persistentUri = persistPath;
+      }
+    } catch {
+      persistentUri = uri;
+    }
+
     await enqueueUpload({
       id: uploadId,
-      uri,
+      uri: persistentUri,
       fileName: name,
       mimeType,
       fileType,
@@ -680,22 +715,29 @@ export default function ChatScreen() {
 
     try {
       const uploadUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api/media/upload`;
-      const result = await uploadWithProgress(
-        uploadUrl,
-        uri,
-        name,
-        mimeType,
-        fileType,
-        token ?? "",
-        (p) => setUploadProgress(p)
-      );
 
-      const resolvedFileName = name || result.fileName || null;
+      // Use FileSystem.uploadAsync with BACKGROUND session so upload continues when app is backgrounded
+      const uploadResult = await FileSystem.uploadAsync(uploadUrl, persistentUri, {
+        httpMethod: "POST",
+        uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+        fieldName: "file",
+        mimeType,
+        parameters: { type: fileType },
+        headers: { Authorization: `Bearer ${token ?? ""}` },
+        sessionType: FileSystem.FileSystemSessionType.BACKGROUND,
+      });
+
+      if (uploadResult.status < 200 || uploadResult.status >= 300) {
+        throw new Error(`Upload failed with status ${uploadResult.status}`);
+      }
+
+      const json = JSON.parse(uploadResult.body) as { url: string; fileName: string };
+      const resolvedFileName = name || json.fileName || null;
 
       const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), {
         sender: String(user.id),
         receiver: String(userId),
-        message: result.url,
+        message: json.url,
         type: fileType,
         fileName: resolvedFileName,
         isSeen: false,
@@ -708,7 +750,7 @@ export default function ChatScreen() {
         body: JSON.stringify({
           sender: String(user.id),
           receiver: userId,
-          message: result.url,
+          message: json.url,
           type: fileType,
           fileName: resolvedFileName,
         }),
@@ -720,16 +762,19 @@ export default function ChatScreen() {
       }).catch(() => {});
 
       await dequeueUpload(uploadId);
+      // Clean up the persistent copy after successful upload
+      FileSystem.deleteAsync(persistentUri, { idempotent: true }).catch(() => {});
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Unknown error";
-      if (msg.includes("Network error") || msg.includes("timed out")) {
+      if (msg.toLowerCase().includes("network") || msg.includes("timed out") || msg.includes("status")) {
+        setHasPendingUploads(true);
         Alert.alert(
           "Upload Queued",
-          "Network issue detected. Your file will be sent automatically when your connection is restored."
+          "Your file will be sent automatically when you reopen the app or restore your connection."
         );
-        setHasPendingUploads(true);
       } else {
         await dequeueUpload(uploadId);
+        FileSystem.deleteAsync(persistentUri, { idempotent: true }).catch(() => {});
         Alert.alert(
           "Upload Failed",
           `Could not send the ${fileType === "pdf" ? "file" : fileType}. Please try again.\n\n${msg}`
