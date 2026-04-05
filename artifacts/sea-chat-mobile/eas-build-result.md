@@ -1,29 +1,33 @@
 # EAS Android Build Result
 
-## Latest Build (v1.2.1 — Fix Download Crash + Pending Upload Banner)
+## Latest Build (v1.2.2 — PDF Download Fix)
 
-- **Build ID**: 497cb582-7a3b-4cad-97cd-26dee048d190
+- **Build ID**: 14fb3e8a-e32e-46c0-afd8-d43ae2a2385f
 - **Platform**: Android
 - **Profile**: preview
 - **Distribution**: internal (APK)
 - **Status**: building / queued
-- **Version**: 1.2.1
+- **Version**: 1.2.2
 - **SDK Version**: 54.0.0
 - **Account**: seachat
 
 ## Build Links
 
-**Build Dashboard / Logs:**
-https://expo.dev/accounts/seachat/projects/sea-chat-mobile/builds/497cb582-7a3b-4cad-97cd-26dee048d190
-
-**APK Direct Download (available once build finishes):**
-Check the dashboard above — the APK download link appears when status shows "Finished"
+**Build Dashboard / APK Download:**
+https://expo.dev/accounts/seachat/projects/sea-chat-mobile/builds/14fb3e8a-e32e-46c0-afd8-d43ae2a2385f
 
 ## Changes in this build
 
-- **Download crash fixed:** Removed `expo-sharing` (incompatible with Expo SDK 54 — caused `NoSuchMethodError: getFilePermission()` crash). Replaced with `expo-media-library` for saving images/videos directly to gallery, and `Linking.openURL` for PDFs/other files
-- **Pending upload banner fixed:** The "Pending upload — will send when connection is restored" banner now correctly shows/hides based on actual queue state — no longer gets stuck
-- **eas.json fixed:** Added `"distribution": "internal"` to both preview and production profiles so APK builds are correctly served as internal distribution builds (fixes "No internal distribution build" error on expo.dev)
+- **PDF save/open fixed:** PDFs are now downloaded to the device cache first, then opened using a proper Android content URI (`getContentUriAsync`) instead of raw-linking the server URL — this fixes the crash/error when tapping "Open & Save" on a received PDF
+- Falls back to direct URL if content URI can't be opened
+
+---
+
+## Previous Build (v1.2.1 — Download Crash + Pending Upload Banner)
+
+- **Build ID**: 497cb582-7a3b-4cad-97cd-26dee048d190
+- **Status**: building
+- **Dashboard**: https://expo.dev/accounts/seachat/projects/sea-chat-mobile/builds/497cb582-7a3b-4cad-97cd-26dee048d190
 
 ---
 
@@ -41,4 +45,5 @@ Check the dashboard above — the APK download link appears when status shows "F
 - **EAS CLI**: v18.4.0
 - **Account**: seachat (authenticated via EXPO_TOKEN)
 - **Keystore**: remote Android credentials (default, from Expo server)
+- **Distribution**: internal
 - **EXPO_PUBLIC_DOMAIN**: sea-chat-support--haidermali430.replit.app (from eas.json preview env)

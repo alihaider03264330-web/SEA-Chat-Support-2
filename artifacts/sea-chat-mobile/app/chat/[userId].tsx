@@ -109,15 +109,28 @@ async function downloadAndSave(
   mediaType: "image" | "pdf" | "video"
 ) {
   try {
-    if (mediaType === "pdf") {
-      await Linking.openURL(url).catch(() => {
-        Alert.alert("Cannot open", "Unable to open this file. Please try again.");
-      });
-      return;
-    }
-
     const cacheDir = FileSystem.cacheDirectory;
     if (!cacheDir) throw new Error("Storage not available on this device");
+
+    if (mediaType === "pdf") {
+      const ext = fileName.split(".").pop()?.toLowerCase() ?? "pdf";
+      const localPath = `${cacheDir}sea_${Date.now()}.${ext}`;
+      const downloadRes = await FileSystem.downloadAsync(url, localPath);
+      if (downloadRes.status !== 200) {
+        throw new Error(`Server returned ${downloadRes.status} for this file`);
+      }
+      let openUri = downloadRes.uri;
+      if (Platform.OS === "android") {
+        openUri = await FileSystem.getContentUriAsync(downloadRes.uri);
+      }
+      const canOpen = await Linking.canOpenURL(openUri).catch(() => false);
+      if (canOpen) {
+        await Linking.openURL(openUri);
+      } else {
+        await Linking.openURL(url);
+      }
+      return;
+    }
 
     const ext = fileName.split(".").pop()?.toLowerCase() ?? (mediaType === "image" ? "jpg" : "mp4");
     const localPath = `${cacheDir}sea_${Date.now()}.${ext}`;
