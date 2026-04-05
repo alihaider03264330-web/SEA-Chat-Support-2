@@ -60,6 +60,7 @@
     "expo-device": "^8.0.10",
     "expo-document-picker": "^14.0.8",
     "expo-file-system": "^19.0.21",
+    "expo-intent-launcher": "~13.0.8",
     "expo-media-library": "^55.0.10",
     "expo-notifications": "^0.32.16",
     "expo-sharing": "~14.0.8",

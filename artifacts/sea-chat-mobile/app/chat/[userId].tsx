@@ -7,6 +7,7 @@ import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
 import * as MediaLibrary from "expo-media-library";
+import * as IntentLauncher from "expo-intent-launcher";
 import * as Notifications from "expo-notifications";
 import { router, useLocalSearchParams } from "expo-router";
 import * as Sharing from "expo-sharing";
@@ -314,20 +315,36 @@ const MessageBubble = React.memo(function MessageBubble({
         const localUri = result.uri;
         setPdfDownloadPct(null);
 
-        // shareAsync works on both iOS and Android — opens the native share sheet
-        // so the user can open with any PDF app or save to Files / Downloads
-        const canShare = await Sharing.isAvailableAsync();
-        if (canShare) {
-          await Sharing.shareAsync(localUri, {
-            mimeType: "application/pdf",
-            UTI: "com.adobe.pdf",
-            dialogTitle: `Save or open ${displayFileName}`,
-          });
+        if (Platform.OS === "android") {
+          // On Android: get a content:// URI (FileProvider) then fire ACTION_VIEW
+          // so the system opens an actual PDF viewer app — NOT the contact share sheet
+          try {
+            const contentUri = await FileSystem.getContentUriAsync(localUri);
+            await IntentLauncher.startActivityAsync("android.intent.action.VIEW", {
+              data: contentUri,
+              type: "application/pdf",
+              flags: 1, // FLAG_GRANT_READ_URI_PERMISSION
+            });
+          } catch {
+            // Fallback: open remote URL in browser if no PDF viewer is installed
+            await Linking.openURL(mediaUrl).catch(() => {
+              Alert.alert("No PDF Viewer", "Please install a PDF viewer app (e.g. Adobe Acrobat) to open this file.");
+            });
+          }
         } else {
-          // Last resort — open in browser/viewer via URL
-          await Linking.openURL(mediaUrl).catch(() => {
-            Alert.alert("Cannot open", "No PDF viewer found on this device.");
-          });
+          // iOS: shareAsync opens the share sheet where user can "Open in…" any PDF app
+          const canShare = await Sharing.isAvailableAsync();
+          if (canShare) {
+            await Sharing.shareAsync(localUri, {
+              mimeType: "application/pdf",
+              UTI: "com.adobe.pdf",
+              dialogTitle: `Open ${displayFileName}`,
+            });
+          } else {
+            await Linking.openURL(mediaUrl).catch(() => {
+              Alert.alert("Cannot open", "No PDF viewer found on this device.");
+            });
+          }
         }
       } catch (err) {
         setPdfDownloadPct(null);
