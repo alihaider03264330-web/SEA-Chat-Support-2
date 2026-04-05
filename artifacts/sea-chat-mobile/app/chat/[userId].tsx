@@ -485,16 +485,13 @@ export default function ChatScreen() {
 
   const processUploadQueue = useCallback(async () => {
     if (!user || !token || !userId) return;
-    if (isGlobalQueueProcessing()) return;
     const queue = await getUploadQueue();
     const myPending = queue.filter(
       (q) => q.senderId === String(user.id) && q.receiverId === String(userId)
     );
-    if (myPending.length === 0) {
-      setHasPendingUploads(false);
-      return;
-    }
-    setHasPendingUploads(true);
+    setHasPendingUploads(myPending.length > 0);
+    if (myPending.length === 0) return;
+    if (isGlobalQueueProcessing()) return;
     for (const item of myPending) {
       setSending(true);
       setSendingType(item.fileType);

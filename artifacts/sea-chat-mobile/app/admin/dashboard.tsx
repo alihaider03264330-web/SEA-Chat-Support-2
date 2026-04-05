@@ -1,7 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import * as FileSystem from "expo-file-system/legacy";
+import * as MediaLibrary from "expo-media-library";
 import { router } from "expo-router";
-import * as Sharing from "expo-sharing";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -32,21 +32,34 @@ interface Message { id: number; sender: string; receiver: string; message: strin
 interface Contact { id: number; username: string; contactUsername: string; }
 interface Convo { user1: string; user2: string; lastMessage: string; lastTime: string; count: number; }
 
+const IMAGE_EXTS = ["jpg", "jpeg", "png", "gif", "webp", "heic"];
+const VIDEO_EXTS = ["mp4", "mov", "avi", "mkv", "m4v", "3gp"];
+
 async function adminDownload(relativeUrl: string, fileName: string) {
   try {
-    const cacheDir = FileSystem.cacheDirectory;
-    if (!cacheDir) { Alert.alert("Error", "Storage not available."); return; }
     const fullUrl = relativeUrl.startsWith("http") ? relativeUrl : `${MEDIA_BASE}${relativeUrl}`;
     const ext = fileName.split(".").pop()?.toLowerCase() ?? "bin";
+
+    const isMedia = IMAGE_EXTS.includes(ext) || VIDEO_EXTS.includes(ext);
+    if (!isMedia) {
+      await Linking.openURL(fullUrl);
+      return;
+    }
+
+    const cacheDir = FileSystem.cacheDirectory;
+    if (!cacheDir) { Alert.alert("Error", "Storage not available."); return; }
     const localPath = `${cacheDir}admin_${Date.now()}.${ext}`;
     const result = await FileSystem.downloadAsync(fullUrl, localPath);
     if (result.status !== 200) throw new Error(`Server returned ${result.status}`);
-    const canShare = await Sharing.isAvailableAsync();
-    if (canShare) {
-      await Sharing.shareAsync(result.uri, { dialogTitle: `Save ${fileName}` });
-    } else {
-      await Linking.openURL(fullUrl);
+
+    const perm = await MediaLibrary.requestPermissionsAsync();
+    if (perm.status !== "granted") {
+      Alert.alert("Permission Denied", "Cannot save to gallery without permission.");
+      return;
     }
+    const asset = await MediaLibrary.createAssetAsync(result.uri);
+    await MediaLibrary.createAlbumAsync("SEA Chat", asset, false);
+    Alert.alert("Saved", `${fileName} saved to gallery.`);
   } catch (err) {
     Alert.alert("Error", err instanceof Error ? err.message : "Could not download the file.");
   }
