@@ -611,6 +611,7 @@ export default function ChatScreen() {
   const [isRecording, setIsRecording] = useState(false);
   const [hasPendingUploads, setHasPendingUploads] = useState(false);
   const inputRef = useRef<TextInput>(null);
+  const isProcessingQueueRef = useRef(false);
 
   useEffect(() => {
     if (!userId) return;
@@ -685,6 +686,11 @@ export default function ChatScreen() {
 
   const processUploadQueue = useCallback(async () => {
     if (!user || !token || !userId) return;
+    // Prevent concurrent queue processing — avoids duplicate uploads when
+    // the useEffect and the Retry button fire at the same time.
+    if (isProcessingQueueRef.current) return;
+    isProcessingQueueRef.current = true;
+    try {
     const queue = await getUploadQueue();
     const myPending = queue.filter(
       (q) => q.senderId === String(user.id) && q.receiverId === String(userId)
@@ -696,7 +702,8 @@ export default function ChatScreen() {
     for (const item of myPending) {
       setSending(true);
       setSendingType(item.fileType);
-      setUploadProgress({ loaded: 0, total: 100, percent: 1 });
+      // Don't preset to 1% — let real XHR progress drive the indicator
+      setUploadProgress(null);
       try {
         const uploadUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api/media/upload`;
 
@@ -761,6 +768,9 @@ export default function ChatScreen() {
     setHasPendingUploads(remaining.some(
       (q) => q.senderId === String(user.id) && q.receiverId === String(userId)
     ));
+    } finally {
+      isProcessingQueueRef.current = false;
+    }
   }, [user, token, userId, apiBase]);
 
   useEffect(() => {
@@ -850,6 +860,10 @@ export default function ChatScreen() {
     mimeType: string
   ) => {
     if (!user) return;
+    // Claim the upload lock so processUploadQueue (auto-triggered by useEffect)
+    // cannot race with this in-progress upload and send a duplicate.
+    if (isProcessingQueueRef.current) return;
+    isProcessingQueueRef.current = true;
     setSending(true);
     setSendingType(fileType);
     setUploadProgress(null);
@@ -975,6 +989,7 @@ export default function ChatScreen() {
       setSending(false);
       setSendingType(null);
       setUploadProgress(null);
+      isProcessingQueueRef.current = false;
     }
   };
 
