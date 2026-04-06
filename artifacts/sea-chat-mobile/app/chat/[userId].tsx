@@ -35,8 +35,6 @@ import {
   enqueueUpload,
   dequeueUpload,
   getUploadQueue,
-  incrementUploadRetry,
-  isGlobalQueueProcessing,
   uploadWithProgress,
   type UploadProgress,
 } from "@/lib/uploadQueue";
@@ -693,27 +691,27 @@ export default function ChatScreen() {
     );
     setHasPendingUploads(myPending.length > 0);
     if (myPending.length === 0) return;
-    if (isGlobalQueueProcessing()) return;
+
+    // Process each queued item using XHR — same fast path as the initial upload
     for (const item of myPending) {
       setSending(true);
       setSendingType(item.fileType);
+      setUploadProgress({ loaded: 0, total: 100, percent: 1 });
       try {
         const uploadUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api/media/upload`;
-        const uploadResult = await FileSystem.uploadAsync(uploadUrl, item.uri, {
-          httpMethod: "POST",
-          uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-          fieldName: "file",
-          mimeType: item.mimeType,
-          parameters: { type: item.fileType },
-          headers: { Authorization: `Bearer ${token}` },
-          sessionType: FileSystem.FileSystemSessionType.BACKGROUND,
-        });
 
-        if (uploadResult.status < 200 || uploadResult.status >= 300) {
-          throw new Error(`Upload failed with status ${uploadResult.status}`);
-        }
+        const json = await uploadWithProgress(
+          uploadUrl,
+          item.uri,
+          item.fileName,
+          item.mimeType,
+          item.fileType,
+          token,
+          (progress) => setUploadProgress(progress)
+        );
 
-        const json = JSON.parse(uploadResult.body) as { url: string; fileName: string };
+        setUploadProgress({ loaded: 100, total: 100, percent: 100 });
+
         const resolvedFileName = item.fileName || json.fileName || null;
         const chatId = item.chatId;
         const timestamp = item.timestamp;
@@ -747,13 +745,11 @@ export default function ChatScreen() {
 
         await dequeueUpload(item.id);
         FileSystem.deleteAsync(item.uri, { idempotent: true }).catch(() => {});
-      } catch {
-        const shouldRetry = await incrementUploadRetry(item.id);
-        if (!shouldRetry) {
-          Alert.alert(
-            "Upload Failed",
-            `Could not send ${item.fileType === "pdf" ? "file" : item.fileType} after multiple attempts. Please try again.`
-          );
+      } catch (err) {
+        // Keep item in queue; banner stays so user can retry again
+        const errMsg = err instanceof Error ? err.message : "Unknown error";
+        if (!errMsg.includes("cancelled") && !errMsg.includes("aborted")) {
+          Alert.alert("Upload Failed", "Could not send the file. Check your connection and tap Retry.");
         }
       } finally {
         setSending(false);
