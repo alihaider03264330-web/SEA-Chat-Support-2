@@ -37,6 +37,7 @@ import {
   getUploadQueue,
   incrementUploadRetry,
   isGlobalQueueProcessing,
+  uploadWithProgress,
   type UploadProgress,
 } from "@/lib/uploadQueue";
 
@@ -104,6 +105,37 @@ const tickStyles = StyleSheet.create({
   tick1: { marginRight: -7 },
   tick2: {},
 });
+
+// ─── Sensitive-content filter ─────────────────────────────────────────────
+// Matches phone numbers, e-mail addresses and social-media profile/page URLs.
+// Messages are stored as-is on the server (visible in the admin panel) but the
+// display text shown to both sender and receiver is replaced with a placeholder.
+const SENSITIVE_PATTERNS: RegExp[] = [
+  // E-mail addresses
+  /[\w.+\-]+@[\w\-]+\.[\w.\-]+/gi,
+  // Phone numbers  (7–15 digits, optional + prefix, spaces/dashes/parens ok)
+  /(\+?[\d][\d\s\-().]{5,13}\d)/g,
+  // TikTok, Facebook, Instagram — full URLs or bare domains
+  /(https?:\/\/)?(www\.)?(tiktok\.com|vm\.tiktok\.com|facebook\.com|fb\.com|m\.facebook\.com|instagram\.com|instagr\.am)[^\s]*/gi,
+  // @handle style social links (e.g. @username)
+  /@[a-zA-Z0-9._]{3,30}/g,
+];
+const PLACEHOLDER = "🚫 [Contact info hidden]";
+
+function filterSensitiveContent(text: string): { filtered: string; wasCensored: boolean } {
+  let out = text;
+  let censored = false;
+  for (const re of SENSITIVE_PATTERNS) {
+    re.lastIndex = 0; // reset stateful regex
+    if (re.test(out)) {
+      censored = true;
+      re.lastIndex = 0;
+      out = out.replace(re, PLACEHOLDER);
+    }
+  }
+  return { filtered: out, wasCensored: censored };
+}
+// ─────────────────────────────────────────────────────────────────────────────
 
 async function downloadAndSave(
   url: string,
@@ -364,11 +396,18 @@ const MessageBubble = React.memo(function MessageBubble({
 
   return (
     <View style={[styles.bubbleRow, isMine && styles.bubbleRowMine]}>
-      {msg.type === "text" && (
+      {msg.type === "text" && (() => {
+        const { filtered, wasCensored } = filterSensitiveContent(msg.message);
+        return (
         <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}>
           <Text style={[styles.bubbleText, isMine ? styles.bubbleTextMine : styles.bubbleTextTheirs]}>
-            {msg.message}
+            {filtered}
           </Text>
+          {wasCensored && (
+            <Text style={{ fontSize: 10, color: isMine ? "rgba(255,255,255,0.55)" : "#94a3b8", fontFamily: "Inter_400Regular", marginTop: 2 }}>
+              Contact info is not allowed
+            </Text>
+          )}
           <View style={styles.timeTick}>
             <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
               {formatTime(msg.timestamp)}
@@ -376,7 +415,8 @@ const MessageBubble = React.memo(function MessageBubble({
             <SeenTick isSeen={msg.isSeen} isMine={isMine} />
           </View>
         </View>
-      )}
+        );
+      })()}
 
       {msg.type === "image" && (
         <>
@@ -871,36 +911,25 @@ export default function ChatScreen() {
       timestamp,
     });
 
-    // Simulated progress timer — increments 1–90% while background upload runs
-    let simPct = 1;
+    // Show initial progress immediately
     setUploadProgress({ loaded: 0, total: 100, percent: 1 });
-    const progressTimer = setInterval(() => {
-      simPct = Math.min(simPct + 2, 90);
-      setUploadProgress({ loaded: simPct, total: 100, percent: simPct });
-    }, 600);
 
     try {
       const uploadUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api/media/upload`;
 
-      // BACKGROUND session — upload continues even when the app is closed or minimised
-      const uploadResult = await FileSystem.uploadAsync(uploadUrl, persistentUri, {
-        httpMethod: "POST",
-        uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-        fieldName: "file",
+      // XHR upload: fastest option with real-time 1–100% progress feedback
+      const json = await uploadWithProgress(
+        uploadUrl,
+        persistentUri,
+        name,
         mimeType,
-        parameters: { type: fileType },
-        headers: { Authorization: `Bearer ${token ?? ""}` },
-        sessionType: FileSystem.FileSystemSessionType.BACKGROUND,
-      });
+        fileType,
+        token ?? "",
+        (progress) => setUploadProgress(progress)
+      );
 
-      clearInterval(progressTimer);
       setUploadProgress({ loaded: 100, total: 100, percent: 100 });
 
-      if (uploadResult.status < 200 || uploadResult.status >= 300) {
-        throw new Error(`Upload failed with status ${uploadResult.status}`);
-      }
-
-      const json = JSON.parse(uploadResult.body) as { url: string; fileName: string };
       const resolvedFileName = name || json.fileName || null;
 
       const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), {
@@ -933,19 +962,16 @@ export default function ChatScreen() {
       await dequeueUpload(uploadId);
       FileSystem.deleteAsync(persistentUri, { idempotent: true }).catch(() => {});
     } catch (err) {
-      clearInterval(progressTimer);
-      // Queue the upload — background session will retry when app reopens
+      // Upload failed — file is already in the queue; user can tap Retry to reattempt
       setHasPendingUploads(true);
       const errMsg = err instanceof Error ? err.message : "Unknown error";
-      // Only show an alert for non-cancellation errors
       if (!errMsg.includes("cancelled") && !errMsg.includes("aborted")) {
         Alert.alert(
-          "Upload Queued",
-          "Could not complete the upload right now. It will automatically retry when the connection is restored."
+          "Upload Paused",
+          "The upload could not complete. Tap Retry when your connection is ready."
         );
       }
     } finally {
-      clearInterval(progressTimer);
       // Dismiss the upload notification
       if (notifId) {
         Notifications.dismissNotificationAsync(notifId).catch(() => {});
@@ -1135,11 +1161,18 @@ export default function ChatScreen() {
         />
 
         {hasPendingUploads && !sending && (
-          <View style={[styles.sendingBanner, { backgroundColor: "#7c3aed22", borderTopColor: "#7c3aed" }]}>
-            <Feather name="clock" size={14} color="#a78bfa" />
-            <Text style={[styles.sendingBannerText, { color: "#a78bfa" }]}>
-              Pending upload — will send when connection is restored
+          <View style={[styles.sendingBanner, { backgroundColor: "#fff7ed", borderTopColor: "#f97316" }]}>
+            <Feather name="upload-cloud" size={14} color="#f97316" />
+            <Text style={[styles.sendingBannerText, { color: "#c2410c", flex: 1 }]}>
+              File upload paused
             </Text>
+            <Pressable
+              onPress={() => processUploadQueue()}
+              style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#f97316", borderRadius: 8, paddingHorizontal: 12, paddingVertical: 5 }}
+            >
+              <Feather name="refresh-cw" size={12} color="#fff" />
+              <Text style={{ color: "#fff", fontFamily: "Inter_600SemiBold", fontSize: 12 }}>Retry</Text>
+            </Pressable>
           </View>
         )}
         {sendingType && (
