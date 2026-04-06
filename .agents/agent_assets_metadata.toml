@@ -2,19 +2,7 @@ uploads = []
 generated = []
 
 [[outputs]]
-id = "dZSStE4fDm3H8bYwjKB2z"
-uri = "file://backups/sea-chat-mobile-backup.tar.gz"
+id = "UsZU0NW9e-H3D6ulDLZ4z"
+uri = "file://backups/sea-chat-source-backup.zip"
 type = "unspecified"
-title = "SEA Chat Mobile App Backup (583K)"
-
-[[outputs]]
-id = "iZypwCianFEGKAs85qUbF"
-uri = "file://backups/sea-chat-backup.tar.gz"
-type = "unspecified"
-title = "SEA Chat Web App Backup (206K)"
-
-[[outputs]]
-id = "018hrb4ldjmAfRwaeYGtY"
-uri = "file://backups/api-server-backup.tar.gz"
-type = "unspecified"
-title = "API Server Backup (13M)"
+title = "SEA Chat Full Source Backup"
