@@ -4,10 +4,11 @@ import {
   signInWithEmailAndPassword,
   signOut,
 } from "firebase/auth";
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { onDisconnect, ref as rtdbRef, serverTimestamp, set } from "firebase/database";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { AppState, AppStateStatus } from "react-native";
 
-import { firebaseAuth } from "@/lib/firebase";
+import { firebaseAuth, rtdb } from "@/lib/firebase";
 import { processGlobalUploadQueue } from "@/lib/uploadQueue";
 
 const API_BASE = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api`;
@@ -35,10 +36,26 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+async function setPresenceOnline(userId: string) {
+  try {
+    const presenceRef = rtdbRef(rtdb, `/presence/${userId}`);
+    await set(presenceRef, { online: true, lastSeen: serverTimestamp() });
+    onDisconnect(presenceRef).set({ online: false, lastSeen: serverTimestamp() });
+  } catch {}
+}
+
+async function setPresenceOffline(userId: string) {
+  try {
+    const presenceRef = rtdbRef(rtdb, `/presence/${userId}`);
+    await set(presenceRef, { online: false, lastSeen: serverTimestamp() });
+  } catch {}
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const presenceIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -55,6 +72,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     })();
   }, []);
+
+  // Presence management
+  useEffect(() => {
+    if (!user) return;
+    const uid = String(user.id);
+
+    setPresenceOnline(uid);
+
+    // Refresh presence every 30 s so lastSeen stays current
+    presenceIntervalRef.current = setInterval(() => {
+      setPresenceOnline(uid);
+    }, 30_000);
+
+    const sub = AppState.addEventListener("change", (nextState: AppStateStatus) => {
+      if (nextState === "active") {
+        setPresenceOnline(uid);
+      } else if (nextState === "background" || nextState === "inactive") {
+        setPresenceOffline(uid);
+      }
+    });
+
+    return () => {
+      clearInterval(presenceIntervalRef.current!);
+      presenceIntervalRef.current = null;
+      sub.remove();
+      setPresenceOffline(uid);
+    };
+  }, [user]);
 
   useEffect(() => {
     if (!token || !user) return;
@@ -132,15 +177,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    if (user) await setPresenceOffline(String(user.id));
     try {
       await signOut(firebaseAuth);
-    } catch {
-    }
+    } catch {}
     await AsyncStorage.removeItem("sea_token");
     await AsyncStorage.removeItem("sea_user");
     setToken(null);
     setUser(null);
-  }, []);
+  }, [user]);
 
   return (
     <AuthContext.Provider value={{ user, token, isLoading, login, register, logout, apiBase: API_BASE }}>

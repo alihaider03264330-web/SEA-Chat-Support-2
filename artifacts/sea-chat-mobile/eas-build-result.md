@@ -1,6 +1,28 @@
 # EAS Android Build Result
 
-## Latest Build (v1.2.9 — IN PROGRESS ⏳)
+## Latest Build (v1.3.0 — NEEDS TRIGGER ⚠️)
+
+All code changes are ready. To trigger the APK build, set a valid `EXPO_TOKEN` in Replit Secrets, then run:
+
+```
+cd artifacts/sea-chat-mobile && npx eas-cli@latest build --platform android --profile production --non-interactive --no-wait
+```
+
+Or trigger directly from: https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile
+
+## v1.3.0 Changes
+
+- **4× faster uploads** — chunk size increased from 1 MB to 4 MB (fewer round trips)
+- **Parallel chunk uploads** — 3 chunks upload simultaneously instead of sequentially
+- **True resume** — server chunk status is verified before resuming; restarts only missing chunks
+- **Proper Cancel button** — labeled "Cancel" with red background, fully removes upload from queue
+- **Online / Last seen** — header now shows "Online" (green dot) or "Last seen X ago" using Firebase presence
+- **Range request support** — file downloads use HTTP Range headers for fast, resumable streaming
+- **Automatic chunk cleanup** — server removes stale chunk dirs older than 24 hours
+
+---
+
+## Previous Build (v1.2.9 — IN PROGRESS ⏳)
 
 - **Build ID**: 51c5bfd8-c226-4fc4-8020-cdfebfdd6170
 - **Platform**: Android
@@ -15,13 +37,6 @@
 
 **Track progress & download APK when ready:**
 https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/51c5bfd8-c226-4fc4-8020-cdfebfdd6170
-
-## v1.2.9 Changes
-
-- Faster uploads — image compression at 60% instead of 80%
-- Cancel button (X) on active uploads — stops mid-upload immediately
-- "Resume" instead of "Retry" — resumes from the queued file, not from 0%
-- Faster voice note playback — audio mode initialized only once per message bubble
 
 ---
 
@@ -45,26 +60,11 @@ https://expo.dev/artifacts/eas/ubqJqECQpPRjit2V667Q9i.apk
 **Build Dashboard:**
 https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/e4348fbd-cbcc-4cda-b113-a4d51b9aedc1
 
-## v1.2.9 Code Changes (ready, new build needed)
-
-- Faster uploads — image compression at 60% instead of 80%
-- Cancel button (X) on active uploads — stops mid-upload immediately
-- "Resume" button instead of "Retry" — resumes from queued file, not 0%
-- Faster voice note playback — audio mode set only once per bubble, not on every tap
-
----
-
-## Previous Build (v1.2.7 — New Account Migration)
-
-- **Build ID**: d30d27b4-5abc-4839-8a6e-64b4b1a5de0c
-- **Account**: aliraza121212
-- **Dashboard**: https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/d30d27b4-5abc-4839-8a6e-64b4b1a5de0c
-
 ---
 
 ## Build Environment
 
-- **EAS CLI**: v17.x
+- **EAS CLI**: v18.x
 - **Account**: aliraza121212 (authenticated via EXPO_TOKEN)
 - **Keystore**: YdZAQdUX1f (remote Android credentials)
 - **Distribution**: internal

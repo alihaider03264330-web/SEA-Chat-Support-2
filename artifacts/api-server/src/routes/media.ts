@@ -49,16 +49,64 @@ router.post("/upload", upload.single("file"), (req, res) => {
   return res.json({ url, type, fileName });
 });
 
+// ─── File serving with Range support for fast streaming & resumable downloads ───
 router.get("/files/:filename", (req, res) => {
   const filePath = path.join(uploadDir, req.params.filename);
   if (!fs.existsSync(filePath)) {
     return res.status(404).json({ error: "File not found" });
   }
+
+  const stat = fs.statSync(filePath);
+  const fileSize = stat.size;
+  const ext = path.extname(req.params.filename).toLowerCase();
+
+  const mimeMap: Record<string, string> = {
+    ".mp4": "video/mp4", ".mov": "video/quicktime", ".avi": "video/x-msvideo",
+    ".mkv": "video/x-matroska", ".3gp": "video/3gpp", ".wmv": "video/x-ms-wmv",
+    ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+    ".gif": "image/gif", ".webp": "image/webp",
+    ".pdf": "application/pdf",
+    ".mp3": "audio/mpeg", ".aac": "audio/aac", ".m4a": "audio/m4a",
+    ".webm": "audio/webm", ".ogg": "audio/ogg", ".wav": "audio/wav", ".caf": "audio/x-caf",
+  };
+  const contentType = mimeMap[ext] ?? "application/octet-stream";
+
   if (req.query.download === "1") {
     const displayName = (req.query.name as string) || req.params.filename;
     res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(displayName)}"`);
   }
-  return res.sendFile(filePath);
+
+  const rangeHeader = req.headers.range;
+
+  if (rangeHeader) {
+    // Parse Range: bytes=start-end
+    const parts = rangeHeader.replace(/bytes=/, "").split("-");
+    const start = parseInt(parts[0], 10);
+    const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+    const chunkSize = end - start + 1;
+
+    res.writeHead(206, {
+      "Content-Range": `bytes ${start}-${end}/${fileSize}`,
+      "Accept-Ranges": "bytes",
+      "Content-Length": chunkSize,
+      "Content-Type": contentType,
+      "Cache-Control": "public, max-age=86400",
+    });
+
+    const stream = fs.createReadStream(filePath, { start, end });
+    stream.pipe(res);
+    stream.on("error", () => res.end());
+  } else {
+    res.writeHead(200, {
+      "Content-Length": fileSize,
+      "Content-Type": contentType,
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "public, max-age=86400",
+    });
+    const stream = fs.createReadStream(filePath);
+    stream.pipe(res);
+    stream.on("error", () => res.end());
+  }
 });
 
 const chunksBaseDir = path.join(uploadDir, "chunks");
@@ -96,6 +144,7 @@ router.post("/upload/chunk", async (req, res) => {
       const finalName = `${Date.now()}${ext}`;
       const finalPath = path.join(uploadDir, finalName);
 
+      // Stream-assemble chunks — avoids loading entire file into memory
       const writeStream = fs.createWriteStream(finalPath);
       for (let i = 0; i < Number(totalChunks); i++) {
         const cp = path.join(chunkDir, `chunk_${String(i).padStart(6, "0")}`);
@@ -107,7 +156,8 @@ router.post("/upload/chunk", async (req, res) => {
         writeStream.on("error", reject);
       });
 
-      await fs.promises.rm(chunkDir, { recursive: true, force: true }).catch(() => {});
+      // Clean up chunk directory asynchronously
+      fs.promises.rm(chunkDir, { recursive: true, force: true }).catch(() => {});
 
       return res.json({
         done: true,
@@ -138,5 +188,20 @@ router.get("/upload/chunk-status/:uploadId", async (req, res) => {
     return res.json({ uploadedChunks: [] });
   }
 });
+
+// Delete leftover chunk directories older than 24 hours (cleanup)
+setInterval(async () => {
+  try {
+    const dirs = await fs.promises.readdir(chunksBaseDir);
+    const now = Date.now();
+    for (const dir of dirs) {
+      const p = path.join(chunksBaseDir, dir);
+      const stat = await fs.promises.stat(p).catch(() => null);
+      if (stat && now - stat.mtimeMs > 24 * 60 * 60 * 1000) {
+        fs.promises.rm(p, { recursive: true, force: true }).catch(() => {});
+      }
+    }
+  } catch {}
+}, 60 * 60 * 1000);
 
 export default router;

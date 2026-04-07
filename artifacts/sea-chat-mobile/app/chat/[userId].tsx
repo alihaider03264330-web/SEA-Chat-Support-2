@@ -35,7 +35,6 @@ import {
   enqueueUpload,
   dequeueUpload,
   getUploadQueue,
-  uploadWithProgress,
   uploadInChunks,
   updateUploadChunks,
   CHUNK_SIZE,
@@ -46,6 +45,23 @@ import SEA from "@/constants/colors";
 import { getChatId, rtdb } from "@/lib/firebase";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNotifications } from "@/contexts/NotificationContext";
+
+// ─── Presence helpers ──────────────────────────────────────────────────────
+interface PresenceData {
+  online: boolean;
+  lastSeen: number | null;
+}
+
+function formatLastSeen(ts: number | null): string {
+  if (!ts) return "Last seen recently";
+  const diff = Date.now() - ts;
+  if (diff < 60_000) return "Last seen just now";
+  if (diff < 3_600_000) return `Last seen ${Math.floor(diff / 60_000)}m ago`;
+  if (diff < 86_400_000) return `Last seen ${Math.floor(diff / 3_600_000)}h ago`;
+  const d = new Date(ts);
+  return `Last seen ${d.toLocaleDateString([], { month: "short", day: "numeric" })}`;
+}
+// ──────────────────────────────────────────────────────────────────────────
 
 interface Message {
   id: string;
@@ -619,6 +635,7 @@ export default function ChatScreen() {
   const [recording, setRecording] = useState<Audio.Recording | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [hasPendingUploads, setHasPendingUploads] = useState(false);
+  const [otherUserPresence, setOtherUserPresence] = useState<PresenceData | null>(null);
   const inputRef = useRef<TextInput>(null);
   const isProcessingQueueRef = useRef(false);
   const uploadXhrRef = useRef<XMLHttpRequest | null>(null);
@@ -695,6 +712,22 @@ export default function ChatScreen() {
       setConnected(false);
     };
   }, [token, user, userId, apiBase]);
+
+  // ─── Presence listener for the other user ────────────────────────────────
+  useEffect(() => {
+    if (!userId) return;
+    const presenceRef = ref(rtdb, `/presence/${userId}`);
+    const unsub = onValue(presenceRef, (snap) => {
+      const val = snap.val() as { online?: boolean; lastSeen?: number } | null;
+      if (val) {
+        setOtherUserPresence({ online: !!val.online, lastSeen: val.lastSeen ?? null });
+      } else {
+        setOtherUserPresence(null);
+      }
+    });
+    return () => unsub();
+  }, [userId]);
+  // ─────────────────────────────────────────────────────────────────────────
 
   const processUploadQueue = useCallback(async () => {
     if (!user || !token || !userId) return;
@@ -1211,8 +1244,16 @@ export default function ChatScreen() {
           <View style={styles.headerInfo}>
             <Text style={styles.headerName} numberOfLines={1}>{userName}</Text>
             <View style={styles.statusRow}>
-              <View style={[styles.statusDot, { backgroundColor: connected ? "#4CAF50" : "#9E9E9E" }]} />
-              <Text style={styles.headerStatus}>{connected ? "Live" : "Connecting..."}</Text>
+              <View style={[styles.statusDot, {
+                backgroundColor: otherUserPresence?.online ? "#4CAF50" : "#9E9E9E"
+              }]} />
+              <Text style={styles.headerStatus}>
+                {otherUserPresence?.online
+                  ? "Online"
+                  : otherUserPresence
+                    ? formatLastSeen(otherUserPresence.lastSeen)
+                    : connected ? "Offline" : "Connecting..."}
+              </Text>
             </View>
           </View>
         </View>
@@ -1242,14 +1283,21 @@ export default function ChatScreen() {
         />
 
         {hasPendingUploads && !sending && (
-          <View style={[styles.sendingBanner, { backgroundColor: "#fff7ed", borderTopColor: "#f97316" }]}>
-            <Feather name="upload-cloud" size={14} color="#f97316" />
+          <View style={[styles.sendingBanner, { backgroundColor: "#fff7ed", borderTopColor: "#f97316", borderTopWidth: 2 }]}>
+            <Feather name="upload-cloud" size={16} color="#f97316" />
             <Text style={[styles.sendingBannerText, { color: "#c2410c", flex: 1 }]}>
-              File upload paused
+              Upload paused — connection lost
             </Text>
             <Pressable
+              onPress={cancelUpload}
+              style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#dc2626", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, marginRight: 6 }}
+            >
+              <Feather name="x" size={12} color="#fff" />
+              <Text style={{ color: "#fff", fontFamily: "Inter_600SemiBold", fontSize: 12 }}>Cancel</Text>
+            </Pressable>
+            <Pressable
               onPress={() => processUploadQueue()}
-              style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#f97316", borderRadius: 8, paddingHorizontal: 12, paddingVertical: 5 }}
+              style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#f97316", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 }}
             >
               <Feather name="upload" size={12} color="#fff" />
               <Text style={{ color: "#fff", fontFamily: "Inter_600SemiBold", fontSize: 12 }}>Resume</Text>
@@ -1257,26 +1305,27 @@ export default function ChatScreen() {
           </View>
         )}
         {sendingType && (
-          <View style={styles.sendingBanner}>
+          <View style={[styles.sendingBanner, { borderTopWidth: 2, borderTopColor: SEA.navyMid }]}>
             <ActivityIndicator size="small" color={SEA.navyMid} />
             <View style={{ flex: 1 }}>
               <Text style={styles.sendingBannerText}>
-                {sendingType === "image" ? "Uploading image" :
-                 sendingType === "video" ? "Uploading video" :
-                 sendingType === "pdf" ? "Uploading file" :
-                 "Uploading voice note"}
-                {uploadProgress ? ` — ${uploadProgress.percent}%` : "…"}
+                {sendingType === "image" ? "Sending image" :
+                 sendingType === "video" ? "Sending video" :
+                 sendingType === "pdf" ? "Sending file" :
+                 "Sending voice note"}
+                {uploadProgress ? ` ${uploadProgress.percent}%` : "…"}
               </Text>
               <View style={styles.progressBar}>
-                <View style={[styles.progressFill, { width: uploadProgress ? `${uploadProgress.percent}%` : "2%" }]} />
+                <View style={[styles.progressFill, { width: uploadProgress ? `${uploadProgress.percent}%` : "3%" }]} />
               </View>
             </View>
             <Pressable
               onPress={cancelUpload}
-              style={{ padding: 6, borderRadius: 20, backgroundColor: "rgba(0,0,0,0.08)", marginLeft: 4 }}
+              style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#dc2626", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, marginLeft: 4 }}
               hitSlop={8}
             >
-              <Feather name="x" size={14} color={SEA.navyMid} />
+              <Feather name="x" size={13} color="#fff" />
+              <Text style={{ color: "#fff", fontFamily: "Inter_600SemiBold", fontSize: 12 }}>Cancel</Text>
             </Pressable>
           </View>
         )}
