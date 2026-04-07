@@ -1,26 +1,31 @@
 # EAS Android Build Result
 
-## Latest Build (v1.2.8 — Retry duplicate fix)
+## Latest Build (v1.2.8 — FINISHED ✅)
 
 - **Build ID**: e4348fbd-cbcc-4cda-b113-a4d51b9aedc1
 - **Platform**: Android
 - **Profile**: preview
 - **Distribution**: internal (APK)
-- **Status**: IN PROGRESS ✅
+- **Status**: FINISHED ✅
 - **Version**: 1.2.8
 - **SDK Version**: 54.0.0
 - **Account**: aliraza121212
 - **Project ID**: 61b51e87-c46e-461e-915c-ce7e1b9146e6
 
-## Build Links
+## APK Download
 
-**Build Dashboard / APK Download:**
+**Direct APK:**
+https://expo.dev/artifacts/eas/ubqJqECQpPRjit2V667Q9i.apk
+
+**Build Dashboard:**
 https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/e4348fbd-cbcc-4cda-b113-a4d51b9aedc1
 
-## Changes in v1.2.8
+## v1.2.9 Code Changes (ready, new build needed)
 
-- **Duplicate file on Retry fixed:** Added concurrency lock so only one upload runs at a time — prevents double Firebase push when Retry and auto-queue both fire simultaneously
-- **Progress indicator fixed:** Retry no longer snaps back to 1% — progress now reflects real XHR events from the start
+- Faster uploads — image compression at 60% instead of 80%
+- Cancel button (X) on active uploads — stops mid-upload immediately
+- "Resume" button instead of "Retry" — resumes from queued file, not 0%
+- Faster voice note playback — audio mode set only once per bubble, not on every tap
 
 ---
 
