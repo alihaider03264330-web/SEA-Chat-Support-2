@@ -1,6 +1,31 @@
 # EAS Android Build Result
 
-## Latest Build (v1.2.8 — FINISHED ✅)
+## Latest Build (v1.2.9 — IN PROGRESS ⏳)
+
+- **Build ID**: 51c5bfd8-c226-4fc4-8020-cdfebfdd6170
+- **Platform**: Android
+- **Profile**: production
+- **Distribution**: internal (APK)
+- **Status**: IN PROGRESS ⏳
+- **Version**: 1.2.9
+- **Account**: aliraza121212
+- **Project ID**: 61b51e87-c46e-461e-915c-ce7e1b9146e6
+
+## Build Dashboard
+
+**Track progress & download APK when ready:**
+https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/51c5bfd8-c226-4fc4-8020-cdfebfdd6170
+
+## v1.2.9 Changes
+
+- Faster uploads — image compression at 60% instead of 80%
+- Cancel button (X) on active uploads — stops mid-upload immediately
+- "Resume" instead of "Retry" — resumes from the queued file, not from 0%
+- Faster voice note playback — audio mode initialized only once per message bubble
+
+---
+
+## Previous Build (v1.2.8 — FINISHED ✅)
 
 - **Build ID**: e4348fbd-cbcc-4cda-b113-a4d51b9aedc1
 - **Platform**: Android
