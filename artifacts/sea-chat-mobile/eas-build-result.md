@@ -2,7 +2,7 @@
 
 ## Latest Build (v1.3.0 — IN PROGRESS ⏳)
 
-- **Build ID**: f666a0b7-0754-4263-879b-f5fdd38009de
+- **Build ID**: 94c313aa-df7c-46d6-abe9-1cf7edea3068
 - **Platform**: Android
 - **Profile**: production
 - **Distribution**: internal (APK)
@@ -10,11 +10,12 @@
 - **Version**: 1.3.0
 - **Account**: aliraza121212
 - **Project ID**: 61b51e87-c46e-461e-915c-ce7e1b9146e6
+- **Upload size**: 580 KB
 
 ## Build Dashboard
 
 **Track progress & download APK when ready:**
-https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/f666a0b7-0754-4263-879b-f5fdd38009de
+https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/94c313aa-df7c-46d6-abe9-1cf7edea3068
 
 ## v1.3.0 Changes
 
@@ -28,21 +29,10 @@ https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/f666a0b7
 
 ---
 
-## Previous Build (v1.2.9 — IN PROGRESS ⏳)
+## Previous Build (v1.3.0 attempt 1 — ERRORED ❌)
 
-- **Build ID**: 51c5bfd8-c226-4fc4-8020-cdfebfdd6170
-- **Platform**: Android
-- **Profile**: production
-- **Distribution**: internal (APK)
-- **Status**: IN PROGRESS ⏳
-- **Version**: 1.2.9
-- **Account**: aliraza121212
-- **Project ID**: 61b51e87-c46e-461e-915c-ce7e1b9146e6
-
-## Build Dashboard
-
-**Track progress & download APK when ready:**
-https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/51c5bfd8-c226-4fc4-8020-cdfebfdd6170
+- **Build ID**: f666a0b7-0754-4263-879b-f5fdd38009de
+- **Error**: Install dependencies phase — workspace monorepo files caused pnpm conflict
 
 ---
 
@@ -54,17 +44,11 @@ https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/51c5bfd8
 - **Distribution**: internal (APK)
 - **Status**: FINISHED ✅
 - **Version**: 1.2.8
-- **SDK Version**: 54.0.0
-- **Account**: aliraza121212
-- **Project ID**: 61b51e87-c46e-461e-915c-ce7e1b9146e6
 
-## APK Download
+## APK Download (v1.2.8)
 
 **Direct APK:**
 https://expo.dev/artifacts/eas/ubqJqECQpPRjit2V667Q9i.apk
-
-**Build Dashboard:**
-https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/e4348fbd-cbcc-4cda-b113-a4d51b9aedc1
 
 ---
 
@@ -74,5 +58,4 @@ https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/e4348fbd
 - **Account**: aliraza121212 (authenticated via EXPO_TOKEN)
 - **Keystore**: YdZAQdUX1f (remote Android credentials)
 - **Distribution**: internal
-- **Upload size**: ~19.5 MB
 - **EXPO_PUBLIC_DOMAIN**: sea-chat-support--haidermali430.replit.app
