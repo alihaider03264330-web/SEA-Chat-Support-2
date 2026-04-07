@@ -2,7 +2,7 @@
   "expo": {
     "name": "sea.chatsupport",
     "slug": "sea-chat-mobile",
-    "version": "1.2.9",
+    "version": "1.3.0",
     "orientation": "portrait",
     "icon": "./assets/images/logo.jpg",
     "scheme": "sea-chat-mobile",

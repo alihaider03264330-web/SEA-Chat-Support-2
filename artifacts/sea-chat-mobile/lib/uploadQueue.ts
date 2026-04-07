@@ -15,10 +15,13 @@ export interface PendingUpload {
   rtdbKey: string | null;
   timestamp: string;
   retries: number;
+  uploadedChunks?: number;
+  totalChunks?: number;
 }
 
 const QUEUE_KEY = "sea_upload_queue_v2";
 const MAX_RETRIES = 3;
+export const CHUNK_SIZE = 1 * 1024 * 1024; // 1 MB per chunk
 
 export async function enqueueUpload(
   item: Omit<PendingUpload, "retries">
@@ -43,6 +46,18 @@ export async function dequeueUpload(id: string): Promise<void> {
     QUEUE_KEY,
     JSON.stringify(queue.filter((q) => q.id !== id))
   );
+}
+
+export async function updateUploadChunks(
+  id: string,
+  uploadedChunks: number,
+  totalChunks: number
+): Promise<void> {
+  const queue = await getUploadQueue();
+  const updated = queue.map((q) =>
+    q.id === id ? { ...q, uploadedChunks, totalChunks } : q
+  );
+  await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(updated));
 }
 
 export async function incrementUploadRetry(id: string): Promise<boolean> {
@@ -135,6 +150,90 @@ export function uploadWithProgress(
     formData.append("type", fileType);
     xhr.send(formData);
   });
+}
+
+export async function uploadInChunks(
+  apiDomain: string,
+  uploadId: string,
+  uri: string,
+  fileName: string,
+  fileType: string,
+  token: string,
+  onProgress?: (progress: UploadProgress) => void,
+  signal?: AbortSignal,
+  startFromChunk = 0
+): Promise<{ url: string; fileName: string }> {
+  const info = await FileSystem.getInfoAsync(uri, { size: true });
+  if (!info.exists) throw new Error("File not found for upload");
+  const fileSize = (info as any).size as number ?? 0;
+  if (fileSize === 0) throw new Error("File is empty");
+
+  const totalChunks = Math.ceil(fileSize / CHUNK_SIZE);
+  const chunkUrl = `https://${apiDomain}/api/media/upload/chunk`;
+
+  if (onProgress && startFromChunk > 0) {
+    const doneBytes = startFromChunk * CHUNK_SIZE;
+    onProgress({
+      loaded: doneBytes,
+      total: fileSize,
+      percent: Math.round((doneBytes / fileSize) * 100),
+    });
+  }
+
+  let lastResult: { done: boolean; url?: string; fileName?: string } | null = null;
+
+  for (let i = startFromChunk; i < totalChunks; i++) {
+    if (signal?.aborted) throw new Error("Upload cancelled");
+
+    const position = i * CHUNK_SIZE;
+    const length = Math.min(CHUNK_SIZE, fileSize - position);
+
+    const chunkB64 = await FileSystem.readAsStringAsync(uri, {
+      encoding: FileSystem.EncodingType.Base64,
+      position,
+      length,
+    });
+
+    if (signal?.aborted) throw new Error("Upload cancelled");
+
+    const response = await fetch(chunkUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        uploadId,
+        chunkIndex: i,
+        totalChunks,
+        chunk: chunkB64,
+        fileName,
+        fileType,
+      }),
+      signal,
+    });
+
+    if (!response.ok) {
+      throw new Error(`Chunk ${i} upload failed: HTTP ${response.status}`);
+    }
+
+    lastResult = await response.json() as { done: boolean; url?: string; fileName?: string };
+
+    const completedBytes = Math.min((i + 1) * CHUNK_SIZE, fileSize);
+    if (onProgress) {
+      onProgress({
+        loaded: completedBytes,
+        total: fileSize,
+        percent: Math.round((completedBytes / fileSize) * 100),
+      });
+    }
+  }
+
+  if (!lastResult?.done || !lastResult.url) {
+    throw new Error("Upload incomplete — server did not confirm assembly");
+  }
+
+  return { url: lastResult.url, fileName: lastResult.fileName || fileName };
 }
 
 let _isProcessingGlobal = false;

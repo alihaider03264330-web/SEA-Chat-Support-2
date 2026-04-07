@@ -36,6 +36,9 @@ import {
   dequeueUpload,
   getUploadQueue,
   uploadWithProgress,
+  uploadInChunks,
+  updateUploadChunks,
+  CHUNK_SIZE,
   type UploadProgress,
 } from "@/lib/uploadQueue";
 
@@ -619,6 +622,7 @@ export default function ChatScreen() {
   const inputRef = useRef<TextInput>(null);
   const isProcessingQueueRef = useRef(false);
   const uploadXhrRef = useRef<XMLHttpRequest | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const audioModeReadyRef = useRef(false);
 
   useEffect(() => {
@@ -706,26 +710,32 @@ export default function ChatScreen() {
     setHasPendingUploads(myPending.length > 0);
     if (myPending.length === 0) return;
 
-    // Process each queued item using XHR — same fast path as the initial upload
+    // Process each queued item using chunked upload — supports true resume
     for (const item of myPending) {
       setSending(true);
       setSendingType(item.fileType);
-      // Don't preset to 1% — let real XHR progress drive the indicator
       setUploadProgress(null);
+      let lastProgress: UploadProgress | null = null;
       try {
-        const uploadUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api/media/upload`;
+        const domain = process.env.EXPO_PUBLIC_DOMAIN!;
+        const startChunk = item.uploadedChunks ?? 0;
 
-        const json = await uploadWithProgress(
-          uploadUrl,
+        const abortCtrl = new AbortController();
+        abortControllerRef.current = abortCtrl;
+
+        const json = await uploadInChunks(
+          domain,
+          item.id,
           item.uri,
           item.fileName,
-          item.mimeType,
           item.fileType,
           token,
-          (progress) => setUploadProgress(progress),
-          uploadXhrRef
+          (progress) => { setUploadProgress(progress); lastProgress = progress; },
+          abortCtrl.signal,
+          startChunk
         );
 
+        abortControllerRef.current = null;
         setUploadProgress({ loaded: 100, total: 100, percent: 100 });
 
         const resolvedFileName = item.fileName || json.fileName || null;
@@ -762,10 +772,22 @@ export default function ChatScreen() {
         await dequeueUpload(item.id);
         FileSystem.deleteAsync(item.uri, { idempotent: true }).catch(() => {});
       } catch (err) {
-        // Keep item in queue; banner stays so user can retry again
+        abortControllerRef.current = null;
         const errMsg = err instanceof Error ? err.message : "Unknown error";
-        if (!errMsg.includes("cancelled") && !errMsg.includes("aborted")) {
-          Alert.alert("Upload Failed", "Could not send the file. Check your connection and tap Retry.");
+        const isCancelled = errMsg.includes("cancelled") || errMsg.includes("aborted");
+        if (!isCancelled) {
+          // Save how many chunks completed so Resume picks up from there
+          if (lastProgress && lastProgress.total > 0) {
+            const completedChunks = Math.floor(lastProgress.loaded / CHUNK_SIZE);
+            const totalChunks = Math.ceil(lastProgress.total / CHUNK_SIZE);
+            if (completedChunks > 0) {
+              await updateUploadChunks(item.id, completedChunks, totalChunks);
+            }
+          }
+          Alert.alert(
+            "Upload Paused",
+            "The upload could not complete. Tap Resume when your connection is ready."
+          );
         }
       } finally {
         setSending(false);
@@ -783,15 +805,33 @@ export default function ChatScreen() {
   }, [user, token, userId, apiBase]);
 
   const cancelUpload = useCallback(async () => {
+    // Stop any in-flight chunk upload
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    // Stop any in-flight XHR
     if (uploadXhrRef.current) {
       uploadXhrRef.current.abort();
       uploadXhrRef.current = null;
     }
+    // Remove ALL pending uploads for this chat from queue and delete temp files
+    if (user && userId) {
+      const queue = await getUploadQueue();
+      const mine = queue.filter(
+        (q) => q.senderId === String(user.id) && q.receiverId === String(userId)
+      );
+      for (const item of mine) {
+        await dequeueUpload(item.id);
+        FileSystem.deleteAsync(item.uri, { idempotent: true }).catch(() => {});
+      }
+    }
     setSending(false);
     setSendingType(null);
     setUploadProgress(null);
+    setHasPendingUploads(false);
     isProcessingQueueRef.current = false;
-  }, []);
+  }, [user, userId]);
 
   useEffect(() => {
     processUploadQueue();
@@ -941,21 +981,25 @@ export default function ChatScreen() {
       timestamp,
     });
 
+    let lastProgressRef: UploadProgress | null = null;
     try {
-      const uploadUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api/media/upload`;
+      const domain = process.env.EXPO_PUBLIC_DOMAIN!;
+      const abortCtrl = new AbortController();
+      abortControllerRef.current = abortCtrl;
 
-      // XHR upload: fastest option with real-time progress feedback
-      const json = await uploadWithProgress(
-        uploadUrl,
+      const json = await uploadInChunks(
+        domain,
+        uploadId,
         persistentUri,
         name,
-        mimeType,
         fileType,
         token ?? "",
-        (progress) => setUploadProgress(progress),
-        uploadXhrRef
+        (progress) => { setUploadProgress(progress); lastProgressRef = progress; },
+        abortCtrl.signal,
+        0
       );
 
+      abortControllerRef.current = null;
       setUploadProgress({ loaded: 100, total: 100, percent: 100 });
 
       const resolvedFileName = name || json.fileName || null;
@@ -990,13 +1034,21 @@ export default function ChatScreen() {
       await dequeueUpload(uploadId);
       FileSystem.deleteAsync(persistentUri, { idempotent: true }).catch(() => {});
     } catch (err) {
-      // Upload failed — file is already in the queue; user can tap Retry to reattempt
+      abortControllerRef.current = null;
       setHasPendingUploads(true);
       const errMsg = err instanceof Error ? err.message : "Unknown error";
-      if (!errMsg.includes("cancelled") && !errMsg.includes("aborted")) {
+      const isCancelled = errMsg.includes("cancelled") || errMsg.includes("aborted");
+      if (!isCancelled) {
+        if (lastProgressRef && (lastProgressRef as UploadProgress).total > 0) {
+          const completedChunks = Math.floor((lastProgressRef as UploadProgress).loaded / CHUNK_SIZE);
+          const totalChunks = Math.ceil((lastProgressRef as UploadProgress).total / CHUNK_SIZE);
+          if (completedChunks > 0) {
+            await updateUploadChunks(uploadId, completedChunks, totalChunks);
+          }
+        }
         Alert.alert(
           "Upload Paused",
-          "The upload could not complete. Tap Retry when your connection is ready."
+          "The upload could not complete. Tap Resume when your connection is ready."
         );
       }
     } finally {
