@@ -79,10 +79,13 @@ export function uploadWithProgress(
   mimeType: string,
   fileType: string,
   token: string,
-  onProgress?: (progress: UploadProgress) => void
+  onProgress?: (progress: UploadProgress) => void,
+  xhrRef?: { current: XMLHttpRequest | null }
 ): Promise<{ url: string; fileName: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    if (xhrRef) xhrRef.current = xhr;
+
     xhr.open("POST", url);
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
 
@@ -99,6 +102,7 @@ export function uploadWithProgress(
     }
 
     xhr.onload = () => {
+      if (xhrRef) xhrRef.current = null;
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
           const json = JSON.parse(xhr.responseText);
@@ -111,8 +115,18 @@ export function uploadWithProgress(
       }
     };
 
-    xhr.onerror = () => reject(new Error("Network error during upload"));
-    xhr.ontimeout = () => reject(new Error("Upload timed out"));
+    xhr.onerror = () => {
+      if (xhrRef) xhrRef.current = null;
+      reject(new Error("Network error during upload"));
+    };
+    xhr.ontimeout = () => {
+      if (xhrRef) xhrRef.current = null;
+      reject(new Error("Upload timed out"));
+    };
+    xhr.onabort = () => {
+      if (xhrRef) xhrRef.current = null;
+      reject(new Error("Upload cancelled"));
+    };
 
     xhr.timeout = 60 * 60 * 1000;
 

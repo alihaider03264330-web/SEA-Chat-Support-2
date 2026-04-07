@@ -248,6 +248,8 @@ const MessageBubble = React.memo(function MessageBubble({
   const soundRef = useRef<Audio.Sound | null>(null);
   const { width: screenW, height: screenH } = useWindowDimensions();
 
+  const audioModeSetRef = useRef(false);
+
   const playVoice = async () => {
     try {
       if (playing) {
@@ -258,18 +260,22 @@ const MessageBubble = React.memo(function MessageBubble({
         return;
       }
       setLoadingVoice(true);
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: false,
-        playsInSilentModeIOS: true,
-        staysActiveInBackground: false,
-        shouldDuckAndroid: true,
-      });
+      // Only set audio mode once — repeated calls add latency on every tap
+      if (!audioModeSetRef.current) {
+        await Audio.setAudioModeAsync({
+          allowsRecordingIOS: false,
+          playsInSilentModeIOS: true,
+          staysActiveInBackground: false,
+          shouldDuckAndroid: true,
+        });
+        audioModeSetRef.current = true;
+      }
       const url = msg.message.startsWith("http")
         ? msg.message
         : `https://${process.env.EXPO_PUBLIC_DOMAIN}${msg.message}`;
       const { sound } = await Audio.Sound.createAsync(
         { uri: url },
-        { shouldPlay: true, progressUpdateIntervalMillis: 100 },
+        { shouldPlay: true, progressUpdateIntervalMillis: 200, volume: 1.0, rate: 1.0 },
         async (status) => {
           if (status.isLoaded && status.didJustFinish) {
             setPlaying(false);
@@ -612,6 +618,8 @@ export default function ChatScreen() {
   const [hasPendingUploads, setHasPendingUploads] = useState(false);
   const inputRef = useRef<TextInput>(null);
   const isProcessingQueueRef = useRef(false);
+  const uploadXhrRef = useRef<XMLHttpRequest | null>(null);
+  const audioModeReadyRef = useRef(false);
 
   useEffect(() => {
     if (!userId) return;
@@ -714,7 +722,8 @@ export default function ChatScreen() {
           item.mimeType,
           item.fileType,
           token,
-          (progress) => setUploadProgress(progress)
+          (progress) => setUploadProgress(progress),
+          uploadXhrRef
         );
 
         setUploadProgress({ loaded: 100, total: 100, percent: 100 });
@@ -772,6 +781,17 @@ export default function ChatScreen() {
       isProcessingQueueRef.current = false;
     }
   }, [user, token, userId, apiBase]);
+
+  const cancelUpload = useCallback(async () => {
+    if (uploadXhrRef.current) {
+      uploadXhrRef.current.abort();
+      uploadXhrRef.current = null;
+    }
+    setSending(false);
+    setSendingType(null);
+    setUploadProgress(null);
+    isProcessingQueueRef.current = false;
+  }, []);
 
   useEffect(() => {
     processUploadQueue();
@@ -921,13 +941,10 @@ export default function ChatScreen() {
       timestamp,
     });
 
-    // Show initial progress immediately
-    setUploadProgress({ loaded: 0, total: 100, percent: 1 });
-
     try {
       const uploadUrl = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api/media/upload`;
 
-      // XHR upload: fastest option with real-time 1–100% progress feedback
+      // XHR upload: fastest option with real-time progress feedback
       const json = await uploadWithProgress(
         uploadUrl,
         persistentUri,
@@ -935,7 +952,8 @@ export default function ChatScreen() {
         mimeType,
         fileType,
         token ?? "",
-        (progress) => setUploadProgress(progress)
+        (progress) => setUploadProgress(progress),
+        uploadXhrRef
       );
 
       setUploadProgress({ loaded: 100, total: 100, percent: 100 });
@@ -1001,7 +1019,7 @@ export default function ChatScreen() {
     }
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 0.8,
+      quality: 0.6,
     });
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];
@@ -1181,8 +1199,8 @@ export default function ChatScreen() {
               onPress={() => processUploadQueue()}
               style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#f97316", borderRadius: 8, paddingHorizontal: 12, paddingVertical: 5 }}
             >
-              <Feather name="refresh-cw" size={12} color="#fff" />
-              <Text style={{ color: "#fff", fontFamily: "Inter_600SemiBold", fontSize: 12 }}>Retry</Text>
+              <Feather name="upload" size={12} color="#fff" />
+              <Text style={{ color: "#fff", fontFamily: "Inter_600SemiBold", fontSize: 12 }}>Resume</Text>
             </Pressable>
           </View>
         )}
@@ -1201,6 +1219,13 @@ export default function ChatScreen() {
                 <View style={[styles.progressFill, { width: uploadProgress ? `${uploadProgress.percent}%` : "2%" }]} />
               </View>
             </View>
+            <Pressable
+              onPress={cancelUpload}
+              style={{ padding: 6, borderRadius: 20, backgroundColor: "rgba(0,0,0,0.08)", marginLeft: 4 }}
+              hitSlop={8}
+            >
+              <Feather name="x" size={14} color={SEA.navyMid} />
+            </Pressable>
           </View>
         )}
 

@@ -1,5 +1,5 @@
 {
-  "name": "sea-chat-mobile",
+  "name": "@workspace/sea-chat-mobile",
   "version": "1.2.3",
   "private": true,
   "main": "expo-router/entry",
