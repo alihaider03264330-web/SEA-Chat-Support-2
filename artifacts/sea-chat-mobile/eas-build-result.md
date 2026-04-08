@@ -6,11 +6,14 @@
 - **Platform**: Android
 - **Profile**: production
 - **Distribution**: internal (APK)
-- **Status**: IN PROGRESS ⏳
+- **Status**: FINISHED ✅
 - **Version**: 1.4.0
 - **Upload size**: 580 KB
 
-**Track & download:**
+**Download APK:**
+https://expo.dev/artifacts/eas/uwZCKjkXNRE6daTfeAPKVz.apk
+
+**Build dashboard:**
 https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/e713b6a9-b09f-4b08-9f24-f09819d687c7
 
 ## v1.4.0 Changes (Upload Fix)
