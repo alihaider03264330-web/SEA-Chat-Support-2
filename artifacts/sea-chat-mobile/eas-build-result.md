@@ -1,61 +1,57 @@
 # EAS Android Build Result
 
-## Latest Build (v1.3.0 — IN PROGRESS ⏳)
+## Latest Build (v1.4.0 — IN PROGRESS ⏳)
 
-- **Build ID**: 94c313aa-df7c-46d6-abe9-1cf7edea3068
+- **Build ID**: e713b6a9-b09f-4b08-9f24-f09819d687c7
 - **Platform**: Android
 - **Profile**: production
 - **Distribution**: internal (APK)
 - **Status**: IN PROGRESS ⏳
-- **Version**: 1.3.0
-- **Account**: aliraza121212
-- **Project ID**: 61b51e87-c46e-461e-915c-ce7e1b9146e6
+- **Version**: 1.4.0
 - **Upload size**: 580 KB
 
-## Build Dashboard
+**Track & download:**
+https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/e713b6a9-b09f-4b08-9f24-f09819d687c7
 
-**Track progress & download APK when ready:**
-https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/94c313aa-df7c-46d6-abe9-1cf7edea3068
+## v1.4.0 Changes (Upload Fix)
+
+- **Root cause fixed**: 4 MB chunks were being Base64-encoded to ~5.3 MB JSON, exceeding the server's 3 MB limit → every chunk was rejected with HTTP 413, which showed as "connection error"
+- **Chunk size reduced**: 4 MB → 1 MB (base64 encoded = ~1.33 MB, well within any limit)
+- **Server JSON limit raised**: 3 MB → 50 MB (headroom for future large payloads)
+- **Per-chunk retry added**: each chunk retries up to 4 times with exponential backoff (1s, 2s, 4s) — one bad network moment no longer kills the entire upload
+- **Parallel upload kept**: 3 chunks upload simultaneously for speed, but each one handles its own retries independently
+
+---
+
+## Previous Build (v1.3.0 — FINISHED ✅)
+
+- **Build ID**: 94c313aa-df7c-46d6-abe9-1cf7edea3068
+- **Status**: FINISHED ✅
+- **APK**: https://expo.dev/artifacts/eas/jnrUeqAcvrYNt2LA7hgDqL.apk
 
 ## v1.3.0 Changes
 
-- **4× faster uploads** — chunk size increased from 1 MB to 4 MB (fewer network round trips)
-- **Parallel chunk uploads** — 3 chunks upload simultaneously instead of sequentially
-- **True resume** — server chunk status is verified before resuming; restarts only missing chunks
-- **Proper Cancel button** — labeled "Cancel" with red background, fully removes upload from queue
-- **Online / Last seen** — header shows "Online" (green dot) or "Last seen X ago" using Firebase presence
-- **Range request support** — file downloads use HTTP Range headers for fast, resumable streaming
-- **Automatic chunk cleanup** — server removes stale chunk dirs older than 24 hours
+- **4× faster uploads** — chunk size increased from 1 MB to 4 MB (NOTE: this caused the 413 error — fixed in v1.4.0)
+- **Parallel chunk uploads** — 3 chunks upload simultaneously
+- **True resume** — server chunk status verified before resuming
+- **Proper Cancel button** — labeled "Cancel" with red background
+- **Online / Last seen** — Firebase presence in chat header
+- **Range request support** — file downloads use HTTP Range headers
+- **Automatic chunk cleanup** — server removes stale chunk dirs after 24 hours
 
 ---
 
-## Previous Build (v1.3.0 attempt 1 — ERRORED ❌)
+## Previous Builds
 
-- **Build ID**: f666a0b7-0754-4263-879b-f5fdd38009de
-- **Error**: Install dependencies phase — workspace monorepo files caused pnpm conflict
-
----
-
-## Previous Build (v1.2.8 — FINISHED ✅)
-
-- **Build ID**: e4348fbd-cbcc-4cda-b113-a4d51b9aedc1
-- **Platform**: Android
-- **Profile**: preview
-- **Distribution**: internal (APK)
-- **Status**: FINISHED ✅
-- **Version**: 1.2.8
-
-## APK Download (v1.2.8)
-
-**Direct APK:**
-https://expo.dev/artifacts/eas/ubqJqECQpPRjit2V667Q9i.apk
+| Version | Build ID | Status | APK |
+|---|---|---|---|
+| v1.3.0 attempt 1 | f666a0b7 | ERRORED ❌ | — |
+| v1.2.8 | e4348fbd | FINISHED ✅ | https://expo.dev/artifacts/eas/ubqJqECQpPRjit2V667Q9i.apk |
 
 ---
 
 ## Build Environment
 
-- **EAS CLI**: v18.x
-- **Account**: aliraza121212 (authenticated via EXPO_TOKEN)
-- **Keystore**: YdZAQdUX1f (remote Android credentials)
-- **Distribution**: internal
+- **Account**: aliraza121212
+- **Keystore**: YdZAQdUX1f
 - **EXPO_PUBLIC_DOMAIN**: sea-chat-support--haidermali430.replit.app

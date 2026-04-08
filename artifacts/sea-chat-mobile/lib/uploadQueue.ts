@@ -21,7 +21,9 @@ export interface PendingUpload {
 
 const QUEUE_KEY = "sea_upload_queue_v2";
 const MAX_RETRIES = 3;
-export const CHUNK_SIZE = 4 * 1024 * 1024; // 4 MB per chunk — 4× faster than 1 MB
+// 1 MB per chunk — base64-encoded → ~1.33 MB per request, well within server limits
+// Smaller chunks = faster retries on bad mobile connections
+export const CHUNK_SIZE = 1 * 1024 * 1024;
 
 export async function enqueueUpload(
   item: Omit<PendingUpload, "retries">
@@ -165,6 +167,40 @@ async function getServerChunks(apiDomain: string, uploadId: string, token: strin
   }
 }
 
+// Retry a single chunk fetch up to maxAttempts times with exponential backoff
+async function uploadChunkWithRetry(
+  chunkUrl: string,
+  body: string,
+  token: string,
+  chunkIndex: number,
+  maxAttempts = 4
+): Promise<{ done: boolean; url?: string; fileName?: string }> {
+  let lastErr: Error = new Error("Unknown error");
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const response = await fetch(chunkUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body,
+      });
+      if (response.ok) {
+        return await response.json() as { done: boolean; url?: string; fileName?: string };
+      }
+      lastErr = new Error(`Chunk ${chunkIndex} HTTP ${response.status}`);
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error(String(err));
+    }
+    if (attempt < maxAttempts) {
+      // Exponential backoff: 1s, 2s, 4s
+      await new Promise((res) => setTimeout(res, 1000 * Math.pow(2, attempt - 1)));
+    }
+  }
+  throw lastErr;
+}
+
 export async function uploadInChunks(
   apiDomain: string,
   uploadId: string,
@@ -210,18 +246,18 @@ export async function uploadInChunks(
   }
 
   if (pendingChunks.length === 0) {
-    // All chunks already on server — just need to trigger assembly
-    // Re-send the last chunk to trigger server assembly
+    // All chunks already on server — trigger assembly by re-sending last chunk
     pendingChunks.push(totalChunks - 1);
   }
 
   let uploadedCount = alreadyDoneCount;
   let lastResult: { done: boolean; url?: string; fileName?: string } | null = null;
 
-  // Upload in parallel batches of 3 for maximum speed
+  // Upload in parallel batches of 3 for speed, with per-chunk retry for reliability
   const PARALLEL = 3;
 
   for (let batchStart = 0; batchStart < pendingChunks.length; batchStart += PARALLEL) {
+    // Check for cancel only between batches (not mid-batch) for clean cancellation
     if (signal?.aborted) throw new Error("Upload cancelled");
 
     const batch = pendingChunks.slice(batchStart, batchStart + PARALLEL);
@@ -241,28 +277,17 @@ export async function uploadInChunks(
 
         if (signal?.aborted) throw new Error("Upload cancelled");
 
-        const response = await fetch(chunkUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            uploadId,
-            chunkIndex,
-            totalChunks,
-            chunk: chunkB64,
-            fileName,
-            fileType,
-          }),
-          signal,
+        const body = JSON.stringify({
+          uploadId,
+          chunkIndex,
+          totalChunks,
+          chunk: chunkB64,
+          fileName,
+          fileType,
         });
 
-        if (!response.ok) {
-          throw new Error(`Chunk ${chunkIndex} upload failed: HTTP ${response.status}`);
-        }
-
-        return await response.json() as { done: boolean; url?: string; fileName?: string };
+        // Each chunk retries independently — one bad chunk won't kill the whole upload
+        return uploadChunkWithRetry(chunkUrl, body, token, chunkIndex, 4);
       })
     );
 
