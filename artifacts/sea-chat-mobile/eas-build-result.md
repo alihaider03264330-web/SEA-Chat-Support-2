@@ -2,23 +2,24 @@
 
 ## Latest Build (v1.5.0 — IN PROGRESS ⏳)
 
-- **Build ID**: 2b17d2f8-2240-4b3c-9461-e8d6611dfa52
+- **Build ID**: a2c81665-bb86-48cd-9a67-456e2014e3b1
 - **Platform**: Android
 - **Profile**: production
 - **Distribution**: internal (APK)
-- **Status**: QUEUED
+- **Status**: IN_QUEUE
 - **Version**: 1.5.0
 
 **Build dashboard:**
-https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/2b17d2f8-2240-4b3c-9461-e8d6611dfa52
+https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/a2c81665-bb86-48cd-9a67-456e2014e3b1
 
 ---
 
-## Previous Build Attempt (v1.5.0 — ERRORED ❌)
+## Previous Build Attempts (v1.5.0 — ERRORED ❌)
 
-- **Build ID**: e0ebc706-cdaa-4e6c-99f7-16b83c304dcc
-- **Status**: ERRORED (EAS infrastructure issue after long free-tier queue wait)
-- **Note**: Code was uploaded correctly; EAS server errored during build phase
+Both failed with "Unknown error in Install dependencies phase" — confirmed EAS infrastructure issue on the free-tier queue (same code built successfully on 4/8).
+
+- **Build ID**: 2b17d2f8-2240-4b3c-9461-e8d6611dfa52 — errored after ~2.5h queue wait
+- **Build ID**: e0ebc706-cdaa-4e6c-99f7-16b83c304dcc — errored after ~2.5h queue wait
 
 ## v1.5.0 Changes
 
