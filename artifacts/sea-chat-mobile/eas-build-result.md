@@ -1,20 +1,32 @@
 # EAS Android Build Result
 
-## Latest Build (v1.4.0 — IN PROGRESS ⏳)
+## Latest Build (v1.5.0 — IN PROGRESS ⏳)
 
-- **Build ID**: e713b6a9-b09f-4b08-9f24-f09819d687c7
+- **Build ID**: e0ebc706-cdaa-4e6c-99f7-16b83c304dcc
 - **Platform**: Android
 - **Profile**: production
 - **Distribution**: internal (APK)
-- **Status**: FINISHED ✅
-- **Version**: 1.4.0
-- **Upload size**: 580 KB
-
-**Download APK:**
-https://expo.dev/artifacts/eas/uwZCKjkXNRE6daTfeAPKVz.apk
+- **Status**: QUEUED (Free tier — ~100 min queue)
+- **Version**: 1.5.0
 
 **Build dashboard:**
-https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/e713b6a9-b09f-4b08-9f24-f09819d687c7
+https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/e0ebc706-cdaa-4e6c-99f7-16b83c304dcc
+
+## v1.5.0 Changes
+
+- **Cancel button fully works** — Abort signal is now threaded all the way into individual chunk fetch calls. Pressing Cancel immediately stops the in-flight network request at the chunk level, not just between batches. Cancel also appears as an action button inside the "Upload Paused" alert dialog.
+- **Faster uploads** — Chunk size doubled from 1 MB → 2 MB (base64 = ~2.66 MB, well within 50 MB body limit), parallel batch from 3 → 5 chunks simultaneously
+- **Better reliability** — Max chunk retries raised to 5, each chunk has a 45-second per-chunk timeout with cancel signal integration
+- **Online/Offline + Last Seen on Contacts list** — Green/grey status dot now shown on every contact avatar in the contacts list; status line shows "Online" or "Last seen Xm ago" using live Firebase Realtime Database presence
+- **PDF file size** — Server already supports up to 2 GB; chunk-based upload handles any size
+
+---
+
+## Previous Build (v1.4.0 — FINISHED ✅)
+
+- **Build ID**: e713b6a9-b09f-4b08-9f24-f09819d687c7
+- **Status**: FINISHED ✅
+- **APK**: https://expo.dev/artifacts/eas/uwZCKjkXNRE6daTfeAPKVz.apk
 
 ## v1.4.0 Changes (Upload Fix)
 
