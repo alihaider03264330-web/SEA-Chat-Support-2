@@ -2,15 +2,23 @@
 
 ## Latest Build (v1.5.0 — IN PROGRESS ⏳)
 
-- **Build ID**: e0ebc706-cdaa-4e6c-99f7-16b83c304dcc
+- **Build ID**: 2b17d2f8-2240-4b3c-9461-e8d6611dfa52
 - **Platform**: Android
 - **Profile**: production
 - **Distribution**: internal (APK)
-- **Status**: QUEUED (Free tier — ~100 min queue)
+- **Status**: QUEUED
 - **Version**: 1.5.0
 
 **Build dashboard:**
-https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/e0ebc706-cdaa-4e6c-99f7-16b83c304dcc
+https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/2b17d2f8-2240-4b3c-9461-e8d6611dfa52
+
+---
+
+## Previous Build Attempt (v1.5.0 — ERRORED ❌)
+
+- **Build ID**: e0ebc706-cdaa-4e6c-99f7-16b83c304dcc
+- **Status**: ERRORED (EAS infrastructure issue after long free-tier queue wait)
+- **Note**: Code was uploaded correctly; EAS server errored during build phase
 
 ## v1.5.0 Changes
 
