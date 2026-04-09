@@ -17,8 +17,10 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { onValue, ref } from "firebase/database";
 
 import SEA from "@/constants/colors";
+import { rtdb } from "@/lib/firebase";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNotifications } from "@/contexts/NotificationContext";
 
@@ -26,6 +28,21 @@ interface Contact {
   id: number;
   username: string;
   displayName: string;
+}
+
+interface PresenceData {
+  online: boolean;
+  lastSeen: number | null;
+}
+
+function formatLastSeen(ts: number | null): string {
+  if (!ts) return "Last seen recently";
+  const diff = Date.now() - ts;
+  if (diff < 60_000) return "just now";
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+  const d = new Date(ts);
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
 function getInitials(name: string) {
@@ -50,12 +67,21 @@ const ContactItem = React.memo(function ContactItem({
   contact,
   onPress,
   unreadCount,
+  presence,
 }: {
   contact: Contact;
   onPress: () => void;
   unreadCount: number;
+  presence?: PresenceData | null;
 }) {
   const hasUnread = unreadCount > 0;
+  const isOnline = presence?.online ?? false;
+  const statusText = isOnline
+    ? "Online"
+    : presence
+      ? `Last seen ${formatLastSeen(presence.lastSeen)}`
+      : null;
+
   return (
     <Pressable
       onPress={onPress}
@@ -69,6 +95,7 @@ const ContactItem = React.memo(function ContactItem({
         <View style={[styles.avatar, { backgroundColor: avatarColor(contact.id) }]}>
           <Text style={styles.avatarText}>{getInitials(contact.displayName)}</Text>
         </View>
+        <View style={[styles.statusDot, { backgroundColor: isOnline ? "#4CAF50" : "#9E9E9E" }]} />
         {hasUnread && (
           <View style={styles.badge}>
             <Text style={styles.badgeText}>{unreadCount > 99 ? "99+" : unreadCount}</Text>
@@ -79,7 +106,13 @@ const ContactItem = React.memo(function ContactItem({
         <Text style={[styles.contactName, hasUnread && styles.contactNameUnread]}>
           {contact.displayName}
         </Text>
-        <Text style={styles.contactUsername}>@{contact.username}</Text>
+        {statusText ? (
+          <Text style={[styles.contactStatus, isOnline && styles.contactStatusOnline]}>
+            {statusText}
+          </Text>
+        ) : (
+          <Text style={styles.contactUsername}>@{contact.username}</Text>
+        )}
       </View>
       {hasUnread ? (
         <View style={styles.newMsgTag}>
@@ -101,6 +134,7 @@ export default function ContactsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [menuVisible, setMenuVisible] = useState(false);
+  const [presenceMap, setPresenceMap] = useState<Record<string, PresenceData>>({});
 
   const fetchContacts = useCallback(async () => {
     try {
@@ -131,6 +165,26 @@ export default function ContactsScreen() {
     }
     fetchContacts();
   }, [token]);
+
+  // Subscribe to Firebase presence for each contact
+  useEffect(() => {
+    if (contacts.length === 0) return;
+    const unsubs: (() => void)[] = [];
+    for (const contact of contacts) {
+      const presenceRef = ref(rtdb, `/presence/${contact.id}`);
+      const unsub = onValue(presenceRef, (snap) => {
+        const val = snap.val() as { online?: boolean; lastSeen?: number } | null;
+        setPresenceMap((prev) => ({
+          ...prev,
+          [String(contact.id)]: val
+            ? { online: !!val.online, lastSeen: val.lastSeen ?? null }
+            : { online: false, lastSeen: null },
+        }));
+      });
+      unsubs.push(unsub);
+    }
+    return () => { for (const u of unsubs) u(); };
+  }, [contacts]);
 
   const handleRefresh = () => {
     setRefreshing(true);
@@ -173,8 +227,9 @@ export default function ContactsScreen() {
       contact={item}
       onPress={() => handleContactPress(item)}
       unreadCount={unreadCounts[String(item.id)] ?? 0}
+      presence={presenceMap[String(item.id)] ?? null}
     />
-  ), [handleContactPress, unreadCounts]);
+  ), [handleContactPress, unreadCounts, presenceMap]);
 
   const tapCountRef = useRef(0);
   const tapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -365,10 +420,22 @@ const styles = StyleSheet.create({
     color: SEA.white,
     lineHeight: 14,
   },
+  statusDot: {
+    position: "absolute",
+    bottom: 1,
+    right: 1,
+    width: 13,
+    height: 13,
+    borderRadius: 7,
+    borderWidth: 2,
+    borderColor: SEA.white,
+  },
   contactInfo: { flex: 1 },
   contactName: { fontFamily: "Inter_600SemiBold", fontSize: 15, color: SEA.textPrimary },
   contactNameUnread: { color: SEA.navy },
   contactUsername: { fontFamily: "Inter_400Regular", fontSize: 13, color: SEA.textSecondary, marginTop: 2 },
+  contactStatus: { fontFamily: "Inter_400Regular", fontSize: 12, color: SEA.textSecondary, marginTop: 2 },
+  contactStatusOnline: { color: "#4CAF50" },
   separator: { height: 1, backgroundColor: SEA.border, marginLeft: 80 },
   newMsgTag: {
     backgroundColor: SEA.navyMid,

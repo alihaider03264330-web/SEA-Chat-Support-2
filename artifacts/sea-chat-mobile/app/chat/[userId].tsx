@@ -819,7 +819,11 @@ export default function ChatScreen() {
           }
           Alert.alert(
             "Upload Paused",
-            "The upload could not complete. Tap Resume when your connection is ready."
+            "The upload could not complete. Tap Resume when your connection is ready.",
+            [
+              { text: "Cancel Upload", style: "destructive", onPress: () => cancelUpload() },
+              { text: "OK" },
+            ]
           );
         }
       } finally {
@@ -1081,7 +1085,11 @@ export default function ChatScreen() {
         }
         Alert.alert(
           "Upload Paused",
-          "The upload could not complete. Tap Resume when your connection is ready."
+          "The upload could not complete. Tap Resume when your connection is ready.",
+          [
+            { text: "Cancel Upload", style: "destructive", onPress: () => cancelUpload() },
+            { text: "OK" },
+          ]
         );
       }
     } finally {
