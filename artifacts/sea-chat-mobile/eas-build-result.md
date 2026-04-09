@@ -2,22 +2,24 @@
 
 ## Latest Build (v1.5.0 — IN PROGRESS ⏳)
 
-- **Build ID**: a2c81665-bb86-48cd-9a67-456e2014e3b1
+- **Build ID**: 60d42582-8d1d-4b27-b836-d2dbad483646
 - **Platform**: Android
 - **Profile**: production
 - **Distribution**: internal (APK)
 - **Status**: IN_QUEUE
 - **Version**: 1.5.0
+- **Improvement**: npm cache (`~/.npm`) enabled — speeds up "Install dependencies" phase on future builds
 
 **Build dashboard:**
-https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/a2c81665-bb86-48cd-9a67-456e2014e3b1
+https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/60d42582-8d1d-4b27-b836-d2dbad483646
 
 ---
 
-## Previous Build Attempts (v1.5.0 — ERRORED ❌)
+## Previous Build Attempts (v1.5.0 — CANCELLED / ERRORED ❌)
 
-Both failed with "Unknown error in Install dependencies phase" — confirmed EAS infrastructure issue on the free-tier queue (same code built successfully on 4/8).
+All failed with "Unknown error in Install dependencies phase" — EAS free-tier queue timeout issue (same code built successfully on 4/8).
 
+- **Build ID**: a2c81665-bb86-48cd-9a67-456e2014e3b1 — cancelled (to retrigger with cache fix)
 - **Build ID**: 2b17d2f8-2240-4b3c-9461-e8d6611dfa52 — errored after ~2.5h queue wait
 - **Build ID**: e0ebc706-cdaa-4e6c-99f7-16b83c304dcc — errored after ~2.5h queue wait
 

@@ -9,6 +9,10 @@
       "android": {
         "buildType": "apk"
       },
+      "cache": {
+        "disabled": false,
+        "paths": ["~/.npm"]
+      },
       "env": {
         "EXPO_PUBLIC_DOMAIN": "sea-chat-support--haidermali430.replit.app"
       }
@@ -17,6 +21,10 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "cache": {
+        "disabled": false,
+        "paths": ["~/.npm"]
       },
       "env": {
         "EXPO_PUBLIC_DOMAIN": "sea-chat-support--haidermali430.replit.app"
