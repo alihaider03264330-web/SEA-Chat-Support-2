@@ -808,8 +808,8 @@ export default function ChatScreen() {
         const errMsg = err instanceof Error ? err.message : "Unknown error";
         const isCancelled = errMsg.includes("cancelled") || errMsg.includes("aborted");
 
-        // Chunk endpoint missing on server — fall back to simple multipart upload
-        if (!isCancelled && errMsg.includes("HTTP 404")) {
+        // Fall back to simple multipart upload for any failure
+        if (!isCancelled) {
           try {
             const domain = process.env.EXPO_PUBLIC_DOMAIN!;
             const simpleUrl = `https://${domain}/api/media/upload`;
@@ -837,17 +837,22 @@ export default function ChatScreen() {
             await dequeueUpload(item.id);
             FileSystem.deleteAsync(item.uri, { idempotent: true }).catch(() => {});
             continue;
-          } catch {
-            // Simple upload also failed — fall through to show error
+          } catch (fallbackErr) {
+            const fallbackMsg = fallbackErr instanceof Error ? fallbackErr.message : "";
+            const fallbackCancelled = fallbackMsg.includes("cancelled") || fallbackMsg.includes("aborted");
+            await dequeueUpload(item.id);
+            FileSystem.deleteAsync(item.uri, { idempotent: true }).catch(() => {});
+            if (!fallbackCancelled) {
+              Alert.alert(
+                "Upload Failed",
+                "The file could not be sent. Please check your connection and try again.",
+                [{ text: "OK" }]
+              );
+            }
           }
-        }
-
-        if (!isCancelled) {
-          Alert.alert(
-            "Upload Failed",
-            "The file could not be sent. Please try again.",
-            [{ text: "OK" }]
-          );
+        } else {
+          await dequeueUpload(item.id);
+          FileSystem.deleteAsync(item.uri, { idempotent: true }).catch(() => {});
         }
       } finally {
         setSending(false);
@@ -1093,9 +1098,8 @@ export default function ChatScreen() {
       const errMsg = err instanceof Error ? err.message : "Unknown error";
       const isCancelled = errMsg.includes("cancelled") || errMsg.includes("aborted");
 
-      // If the chunk endpoint doesn't exist on the server (404), fall back to
-      // simple multipart upload — works on both old and new server versions
-      if (!isCancelled && errMsg.includes("HTTP 404")) {
+      // Fall back to simple multipart upload for any failure (not just 404)
+      if (!isCancelled) {
         try {
           const domain = process.env.EXPO_PUBLIC_DOMAIN!;
           const simpleUrl = `https://${domain}/api/media/upload`;
@@ -1133,17 +1137,22 @@ export default function ChatScreen() {
           await dequeueUpload(uploadId);
           FileSystem.deleteAsync(persistentUri, { idempotent: true }).catch(() => {});
           return;
-        } catch {
-          // Simple upload also failed — fall through to show error
+        } catch (fallbackErr) {
+          const fallbackMsg = fallbackErr instanceof Error ? fallbackErr.message : "";
+          const fallbackCancelled = fallbackMsg.includes("cancelled") || fallbackMsg.includes("aborted");
+          if (!fallbackCancelled) {
+            await dequeueUpload(uploadId);
+            FileSystem.deleteAsync(persistentUri, { idempotent: true }).catch(() => {});
+            Alert.alert(
+              "Upload Failed",
+              "The file could not be sent. Please check your connection and try again.",
+              [{ text: "OK" }]
+            );
+          }
         }
-      }
-
-      if (!isCancelled) {
-        Alert.alert(
-          "Upload Failed",
-          "The file could not be sent. Please try again.",
-          [{ text: "OK" }]
-        );
+      } else {
+        await dequeueUpload(uploadId);
+        FileSystem.deleteAsync(persistentUri, { idempotent: true }).catch(() => {});
       }
     } finally {
       if (notifId) {
