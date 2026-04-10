@@ -635,7 +635,6 @@ export default function ChatScreen() {
   const [connected, setConnected] = useState(false);
   const [recording, setRecording] = useState<Audio.Recording | null>(null);
   const [isRecording, setIsRecording] = useState(false);
-  const [hasPendingUploads, setHasPendingUploads] = useState(false);
   const [otherUserPresence, setOtherUserPresence] = useState<PresenceData | null>(null);
   const inputRef = useRef<TextInput>(null);
   const isProcessingQueueRef = useRef(false);
@@ -741,7 +740,6 @@ export default function ChatScreen() {
     const myPending = queue.filter(
       (q) => q.senderId === String(user.id) && q.receiverId === String(userId)
     );
-    setHasPendingUploads(myPending.length > 0);
     if (myPending.length === 0) return;
 
     // Process each queued item using chunked upload — supports true resume
@@ -845,20 +843,10 @@ export default function ChatScreen() {
         }
 
         if (!isCancelled) {
-          if (lastProgress && lastProgress.total > 0) {
-            const completedChunks = Math.floor(lastProgress.loaded / CHUNK_SIZE);
-            const totalChunks = Math.ceil(lastProgress.total / CHUNK_SIZE);
-            if (completedChunks > 0) {
-              await updateUploadChunks(item.id, completedChunks, totalChunks);
-            }
-          }
           Alert.alert(
-            "Upload Paused",
-            "The upload could not complete. Tap Resume when your connection is ready.",
-            [
-              { text: "Cancel Upload", style: "destructive", onPress: () => cancelUpload() },
-              { text: "OK" },
-            ]
+            "Upload Failed",
+            "The file could not be sent. Please try again.",
+            [{ text: "OK" }]
           );
         }
       } finally {
@@ -867,10 +855,6 @@ export default function ChatScreen() {
         setUploadProgress(null);
       }
     }
-    const remaining = await getUploadQueue();
-    setHasPendingUploads(remaining.some(
-      (q) => q.senderId === String(user.id) && q.receiverId === String(userId)
-    ));
     } finally {
       isProcessingQueueRef.current = false;
     }
@@ -901,7 +885,6 @@ export default function ChatScreen() {
     setSending(false);
     setSendingType(null);
     setUploadProgress(null);
-    setHasPendingUploads(false);
     isProcessingQueueRef.current = false;
   }, [user, userId]);
 
@@ -1155,22 +1138,11 @@ export default function ChatScreen() {
         }
       }
 
-      setHasPendingUploads(true);
       if (!isCancelled) {
-        if (lastProgressRef && (lastProgressRef as UploadProgress).total > 0) {
-          const completedChunks = Math.floor((lastProgressRef as UploadProgress).loaded / CHUNK_SIZE);
-          const totalChunks = Math.ceil((lastProgressRef as UploadProgress).total / CHUNK_SIZE);
-          if (completedChunks > 0) {
-            await updateUploadChunks(uploadId, completedChunks, totalChunks);
-          }
-        }
         Alert.alert(
-          "Upload Paused",
-          "The upload could not complete. Tap Resume when your connection is ready.",
-          [
-            { text: "Cancel Upload", style: "destructive", onPress: () => cancelUpload() },
-            { text: "OK" },
-          ]
+          "Upload Failed",
+          "The file could not be sent. Please try again.",
+          [{ text: "OK" }]
         );
       }
     } finally {
@@ -1370,28 +1342,6 @@ export default function ChatScreen() {
           }
         />
 
-        {hasPendingUploads && !sending && (
-          <View style={[styles.sendingBanner, { backgroundColor: "#fff7ed", borderTopColor: "#f97316", borderTopWidth: 2 }]}>
-            <Feather name="upload-cloud" size={16} color="#f97316" />
-            <Text style={[styles.sendingBannerText, { color: "#c2410c", flex: 1 }]}>
-              Upload paused — connection lost
-            </Text>
-            <Pressable
-              onPress={cancelUpload}
-              style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#dc2626", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, marginRight: 6 }}
-            >
-              <Feather name="x" size={12} color="#fff" />
-              <Text style={{ color: "#fff", fontFamily: "Inter_600SemiBold", fontSize: 12 }}>Cancel</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => processUploadQueue()}
-              style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#f97316", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 }}
-            >
-              <Feather name="upload" size={12} color="#fff" />
-              <Text style={{ color: "#fff", fontFamily: "Inter_600SemiBold", fontSize: 12 }}>Resume</Text>
-            </Pressable>
-          </View>
-        )}
         {sendingType && (
           <View style={[styles.sendingBanner, { borderTopWidth: 2, borderTopColor: SEA.navyMid }]}>
             <ActivityIndicator size="small" color={SEA.navyMid} />
