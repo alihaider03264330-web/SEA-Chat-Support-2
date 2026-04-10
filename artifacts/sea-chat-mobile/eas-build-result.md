@@ -2,16 +2,16 @@
 
 ## Latest Build (v1.5.0 — IN PROGRESS ⏳)
 
-- **Build ID**: 65c0e88c-f8ae-40d0-acd0-81db01e96fae
+- **Build ID**: e7453cd5-17eb-4a9e-bf22-73a46d391e02
 - **Platform**: Android
 - **Profile**: production
 - **Distribution**: internal (APK)
 - **Status**: IN_QUEUE
 - **Version**: 1.5.0
-- **Improvements**: npm cache enabled + DB tables fixed + all send error fixes
+- **Root Cause Fixed**: package.json had `expo`, `react`, `react-native` in BOTH `devDependencies` (v54.0.27) AND `dependencies` (v54.0.33) — conflicting versions caused npm install to fail. Deduplicated into `dependencies` only with consistent versions.
 
 **Build dashboard:**
-https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/65c0e88c-f8ae-40d0-acd0-81db01e96fae
+https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/e7453cd5-17eb-4a9e-bf22-73a46d391e02
 
 ---
 
