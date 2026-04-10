@@ -987,7 +987,8 @@ export default function ChatScreen() {
     isProcessingQueueRef.current = true;
     setSending(true);
     setSendingType(fileType);
-    setUploadProgress(null);
+    // Show 1% immediately so user sees progress has started
+    setUploadProgress({ loaded: 0, total: 100, percent: 1 });
 
     const chatId = getChatId(String(user.id), String(userId));
     const timestamp = new Date().toISOString();
@@ -1275,23 +1276,27 @@ export default function ChatScreen() {
         />
 
         {sendingType && (
-          <View style={[styles.sendingBanner, { borderTopWidth: 2, borderTopColor: SEA.navyMid }]}>
+          <View style={[styles.sendingBanner, { borderTopWidth: 2, borderTopColor: SEA.navyMid, paddingVertical: 10 }]}>
             <ActivityIndicator size="small" color={SEA.navyMid} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.sendingBannerText}>
-                {sendingType === "image" ? "Sending image" :
-                 sendingType === "video" ? "Sending video" :
-                 sendingType === "pdf" ? "Sending file" :
-                 "Sending voice note"}
-                {uploadProgress ? ` ${uploadProgress.percent}%` : "…"}
-              </Text>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                <Text style={styles.sendingBannerText}>
+                  {sendingType === "image" ? "Sending image" :
+                   sendingType === "video" ? "Sending video" :
+                   sendingType === "pdf" ? "Sending file" :
+                   "Sending voice note"}
+                </Text>
+                <Text style={{ fontFamily: "Inter_700Bold", fontSize: 14, color: SEA.navyMid }}>
+                  {uploadProgress ? `${uploadProgress.percent}%` : "1%"}
+                </Text>
+              </View>
               <View style={styles.progressBar}>
-                <View style={[styles.progressFill, { width: uploadProgress ? `${uploadProgress.percent}%` : "3%" }]} />
+                <View style={[styles.progressFill, { width: uploadProgress ? `${uploadProgress.percent}%` : "1%" }]} />
               </View>
             </View>
             <Pressable
               onPress={cancelUpload}
-              style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#dc2626", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, marginLeft: 4 }}
+              style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#dc2626", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, marginLeft: 8 }}
               hitSlop={8}
             >
               <Feather name="x" size={13} color="#fff" />
@@ -1394,10 +1399,10 @@ const styles = StyleSheet.create({
   },
   sendingBannerText: { fontFamily: "Inter_500Medium", fontSize: 13, color: SEA.navyMid },
   progressBar: {
-    height: 3, backgroundColor: "#CBD5E1", borderRadius: 2, marginTop: 4, overflow: "hidden",
+    height: 6, backgroundColor: "#CBD5E1", borderRadius: 3, marginTop: 5, overflow: "hidden",
   },
   progressFill: {
-    height: 3, backgroundColor: SEA.navyMid, borderRadius: 2,
+    height: 6, backgroundColor: SEA.navyMid, borderRadius: 3,
   },
   dateSep: { flexDirection: "row", alignItems: "center", marginVertical: 12, paddingHorizontal: 8 },
   dateSepLine: { flex: 1, height: 1, backgroundColor: "#CBD5E1" },

@@ -103,16 +103,21 @@ export function uploadWithProgress(
     const xhr = new XMLHttpRequest();
     if (xhrRef) xhrRef.current = xhr;
 
+    // Report 1% immediately so the UI shows progress has started
+    if (onProgress) onProgress({ loaded: 0, total: 100, percent: 1 });
+
     xhr.open("POST", url);
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
 
     if (xhr.upload && onProgress) {
       xhr.upload.addEventListener("progress", (e) => {
         if (e.lengthComputable) {
+          const pct = Math.round((e.loaded / e.total) * 100);
           onProgress({
             loaded: e.loaded,
             total: e.total,
-            percent: Math.round((e.loaded / e.total) * 100),
+            // Clamp to min 1% so it never goes back to 0
+            percent: Math.max(1, pct),
           });
         }
       });
@@ -245,6 +250,9 @@ export async function uploadInChunks(
   const totalChunks = Math.ceil(fileSize / CHUNK_SIZE);
   const chunkUrl = `https://${apiDomain}/api/media/upload/chunk`;
 
+  // Report 1% immediately so UI shows progress has started
+  if (onProgress) onProgress({ loaded: 0, total: fileSize, percent: 1 });
+
   // Verify with server which chunks are already uploaded (true resume)
   let serverChunks = new Set<number>();
   if (startFromChunk > 0) {
@@ -266,7 +274,7 @@ export async function uploadInChunks(
     onProgress({
       loaded: doneBytes,
       total: fileSize,
-      percent: Math.round((doneBytes / fileSize) * 100),
+      percent: Math.max(1, Math.round((doneBytes / fileSize) * 100)),
     });
   }
 
