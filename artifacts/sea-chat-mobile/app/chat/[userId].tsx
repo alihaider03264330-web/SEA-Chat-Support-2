@@ -1112,11 +1112,13 @@ export default function ChatScreen() {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       quality: 0.6,
+      allowsMultipleSelection: true,
     });
-    if (!result.canceled && result.assets[0]) {
-      const asset = result.assets[0];
+    if (!result.canceled && result.assets.length > 0) {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      await uploadAndSend(asset.uri, "image", asset.fileName ?? "image.jpg", asset.mimeType ?? "image/jpeg");
+      for (const asset of result.assets) {
+        await uploadAndSend(asset.uri, "image", asset.fileName ?? "image.jpg", asset.mimeType ?? "image/jpeg");
+      }
     }
   };
 
