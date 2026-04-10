@@ -2,16 +2,16 @@
 
 ## Latest Build (v1.5.0 — IN PROGRESS ⏳)
 
-- **Build ID**: e7453cd5-17eb-4a9e-bf22-73a46d391e02
+- **Build ID**: 8c58463e-6747-4d54-a1da-4652c71a7d2b
 - **Platform**: Android
 - **Profile**: production
 - **Distribution**: internal (APK)
 - **Status**: IN_QUEUE
 - **Version**: 1.5.0
-- **Root Cause Fixed**: package.json had `expo`, `react`, `react-native` in BOTH `devDependencies` (v54.0.27) AND `dependencies` (v54.0.33) — conflicting versions caused npm install to fail. Deduplicated into `dependencies` only with consistent versions.
+- **Root Cause Fixed**: EAS uses `pnpm install --frozen-lockfile`. package.json had duplicate `expo`/`react`/`react-native` entries across devDeps+deps. Fixed package.json AND regenerated the root pnpm-lock.yaml so lockfile matches.
 
 **Build dashboard:**
-https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/e7453cd5-17eb-4a9e-bf22-73a46d391e02
+https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/8c58463e-6747-4d54-a1da-4652c71a7d2b
 
 ---
 
