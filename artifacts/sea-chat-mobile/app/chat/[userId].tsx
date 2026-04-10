@@ -641,6 +641,7 @@ export default function ChatScreen() {
   const isProcessingQueueRef = useRef(false);
   const uploadXhrRef = useRef<XMLHttpRequest | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const uploadCancelledRef = useRef(false);
   const audioModeReadyRef = useRef(false);
 
   useEffect(() => {
@@ -867,6 +868,7 @@ export default function ChatScreen() {
   }, [user, token, userId, apiBase]);
 
   const cancelUpload = useCallback(async () => {
+    uploadCancelledRef.current = true;
     // Stop any in-flight chunk upload
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
@@ -985,6 +987,7 @@ export default function ChatScreen() {
     if (!user) return;
     if (isProcessingQueueRef.current) return;
     isProcessingQueueRef.current = true;
+    uploadCancelledRef.current = false;
     setSending(true);
     setSendingType(fileType);
     // Show 1% immediately so user sees progress has started
@@ -1007,37 +1010,48 @@ export default function ChatScreen() {
       const useSimple = fileSize < SIMPLE_UPLOAD_THRESHOLD || fileSize === 0;
       let json: { url: string; fileName: string };
 
+      const uploadUrl = `https://${domain}/api/media/upload`;
+
       if (useSimple) {
-        // Fast path: direct multipart upload for small files
-        const simpleUrl = `https://${domain}/api/media/upload`;
+        // Fast path: XHR multipart for small files — real-time progress events
         json = await uploadWithProgress(
-          simpleUrl, uri, name, mimeType, fileType, token ?? "",
+          uploadUrl, uri, name, mimeType, fileType, token ?? "",
           (progress) => setUploadProgress(progress), uploadXhrRef
         );
       } else {
-        // Large file: use chunked upload
-        const uploadId = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
-        const abortCtrl = new AbortController();
-        abortControllerRef.current = abortCtrl;
+        // Large file: native FileSystem.uploadAsync — streams the file without
+        // loading it into memory or encoding as base64 JSON, so it works reliably
+        // for large PDFs and videos. Progress is simulated with a ticker.
+        let pct = 2;
+        const ticker = setInterval(() => {
+          // Increment slowly at first, then slower as it approaches 95%
+          const step = pct < 50 ? 2 : pct < 80 ? 1 : 0.5;
+          pct = Math.min(95, pct + step);
+          setUploadProgress({ loaded: pct, total: 100, percent: Math.round(pct) });
+        }, 1500);
+
         try {
-          json = await uploadInChunks(
-            domain, uploadId, uri, name, fileType, token ?? "",
-            (progress) => setUploadProgress(progress),
-            abortCtrl.signal, 0
-          );
-        } catch (chunkErr) {
-          abortControllerRef.current = null;
-          const chunkMsg = chunkErr instanceof Error ? chunkErr.message : "";
-          if (chunkMsg.includes("cancelled") || chunkMsg.includes("aborted")) throw chunkErr;
-          // Fall back to simple upload if chunked fails
-          const simpleUrl = `https://${domain}/api/media/upload`;
-          json = await uploadWithProgress(
-            simpleUrl, uri, name, mimeType, fileType, token ?? "",
-            (progress) => setUploadProgress(progress), uploadXhrRef
-          );
+          const result = await FileSystem.uploadAsync(uploadUrl, uri, {
+            httpMethod: "POST",
+            uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+            fieldName: "file",
+            mimeType,
+            parameters: { type: fileType },
+            headers: { Authorization: `Bearer ${token ?? ""}` },
+          });
+
+          if (result.status < 200 || result.status >= 300) {
+            throw new Error(`Upload failed: HTTP ${result.status}`);
+          }
+
+          json = JSON.parse(result.body) as { url: string; fileName: string };
+        } finally {
+          clearInterval(ticker);
         }
-        abortControllerRef.current = null;
       }
+
+      // If user cancelled while upload was in flight, don't send the message
+      if (uploadCancelledRef.current) return;
 
       setUploadProgress({ loaded: 100, total: 100, percent: 100 });
       const resolvedFileName = name || json.fileName || null;
