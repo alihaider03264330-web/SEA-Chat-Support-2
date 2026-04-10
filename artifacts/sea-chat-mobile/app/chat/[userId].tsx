@@ -36,6 +36,7 @@ import {
   dequeueUpload,
   getUploadQueue,
   uploadInChunks,
+  uploadWithProgress,
   updateUploadChunks,
   CHUNK_SIZE,
   type UploadProgress,
@@ -808,8 +809,42 @@ export default function ChatScreen() {
         abortControllerRef.current = null;
         const errMsg = err instanceof Error ? err.message : "Unknown error";
         const isCancelled = errMsg.includes("cancelled") || errMsg.includes("aborted");
+
+        // Chunk endpoint missing on server — fall back to simple multipart upload
+        if (!isCancelled && errMsg.includes("HTTP 404")) {
+          try {
+            const domain = process.env.EXPO_PUBLIC_DOMAIN!;
+            const simpleUrl = `https://${domain}/api/media/upload`;
+            const json = await uploadWithProgress(
+              simpleUrl, item.uri, item.fileName, item.mimeType, item.fileType, token,
+              (progress) => setUploadProgress(progress), uploadXhrRef
+            );
+            setUploadProgress({ loaded: 100, total: 100, percent: 100 });
+            const resolvedFileName = item.fileName || json.fileName || null;
+            const newMsgRef = await push(ref(rtdb, `/chats/${item.chatId}/messages`), {
+              sender: String(user.id), receiver: String(userId),
+              message: json.url, type: item.fileType,
+              fileName: resolvedFileName, isSeen: false, timestamp: item.timestamp,
+            });
+            fetch(`${apiBase}/messages`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+              body: JSON.stringify({ sender: String(user.id), receiver: userId, message: json.url, type: item.fileType, fileName: resolvedFileName }),
+            }).then(async (res) => {
+              if (res.ok && newMsgRef.key) {
+                const apiMsg = await res.json();
+                update(ref(rtdb, `/chats/${item.chatId}/messages/${newMsgRef.key}`), { dbId: apiMsg.id }).catch(() => {});
+              }
+            }).catch(() => {});
+            await dequeueUpload(item.id);
+            FileSystem.deleteAsync(item.uri, { idempotent: true }).catch(() => {});
+            continue;
+          } catch {
+            // Simple upload also failed — fall through to show error
+          }
+        }
+
         if (!isCancelled) {
-          // Save how many chunks completed so Resume picks up from there
           if (lastProgress && lastProgress.total > 0) {
             const completedChunks = Math.floor(lastProgress.loaded / CHUNK_SIZE);
             const totalChunks = Math.ceil(lastProgress.total / CHUNK_SIZE);
@@ -1072,9 +1107,55 @@ export default function ChatScreen() {
       FileSystem.deleteAsync(persistentUri, { idempotent: true }).catch(() => {});
     } catch (err) {
       abortControllerRef.current = null;
-      setHasPendingUploads(true);
       const errMsg = err instanceof Error ? err.message : "Unknown error";
       const isCancelled = errMsg.includes("cancelled") || errMsg.includes("aborted");
+
+      // If the chunk endpoint doesn't exist on the server (404), fall back to
+      // simple multipart upload — works on both old and new server versions
+      if (!isCancelled && errMsg.includes("HTTP 404")) {
+        try {
+          const domain = process.env.EXPO_PUBLIC_DOMAIN!;
+          const simpleUrl = `https://${domain}/api/media/upload`;
+          const json = await uploadWithProgress(
+            simpleUrl,
+            persistentUri,
+            name,
+            mimeType,
+            fileType,
+            token ?? "",
+            (progress) => { setUploadProgress(progress); lastProgressRef = progress; },
+            uploadXhrRef
+          );
+          setUploadProgress({ loaded: 100, total: 100, percent: 100 });
+          const resolvedFileName = name || json.fileName || null;
+          const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), {
+            sender: String(user.id),
+            receiver: String(userId),
+            message: json.url,
+            type: fileType,
+            fileName: resolvedFileName,
+            isSeen: false,
+            timestamp,
+          });
+          fetch(`${apiBase}/messages`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ sender: String(user.id), receiver: userId, message: json.url, type: fileType, fileName: resolvedFileName }),
+          }).then(async (res) => {
+            if (res.ok && newMsgRef.key) {
+              const apiMsg = await res.json();
+              update(ref(rtdb, `/chats/${chatId}/messages/${newMsgRef.key}`), { dbId: apiMsg.id }).catch(() => {});
+            }
+          }).catch(() => {});
+          await dequeueUpload(uploadId);
+          FileSystem.deleteAsync(persistentUri, { idempotent: true }).catch(() => {});
+          return;
+        } catch {
+          // Simple upload also failed — fall through to show error
+        }
+      }
+
+      setHasPendingUploads(true);
       if (!isCancelled) {
         if (lastProgressRef && (lastProgressRef as UploadProgress).total > 0) {
           const completedChunks = Math.floor((lastProgressRef as UploadProgress).loaded / CHUNK_SIZE);
@@ -1093,7 +1174,6 @@ export default function ChatScreen() {
         );
       }
     } finally {
-      // Dismiss the upload notification
       if (notifId) {
         Notifications.dismissNotificationAsync(notifId).catch(() => {});
       }

@@ -203,6 +203,11 @@ async function uploadChunkWithRetry(
         if (response.ok) {
           return await response.json() as { done: boolean; url?: string; fileName?: string };
         }
+        // Don't retry on terminal server errors — throw immediately so the caller
+        // can fall back to simple upload instead of waiting through 5 retries
+        if (response.status === 404 || response.status === 401 || response.status === 403) {
+          throw new Error(`Chunk ${chunkIndex} HTTP ${response.status}`);
+        }
         lastErr = new Error(`Chunk ${chunkIndex} HTTP ${response.status}`);
       } finally {
         clearTimeout(tid);
