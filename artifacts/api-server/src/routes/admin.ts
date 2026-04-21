@@ -18,7 +18,7 @@ router.post("/login", async (req, res) => {
     if (!username || !password) {
       return res.status(400).json({ error: "Username and password required" });
     }
-    if (!verifyAdminLogin(username, password)) {
+    if (!(await verifyAdminLogin(username, password))) {
       return res.status(401).json({ error: "Invalid admin credentials" });
     }
     const token = Buffer.from(`${username}:${password}`).toString("base64");
@@ -104,14 +104,74 @@ router.patch("/users/:id", adminAuth, async (req, res) => {
   }
 });
 
+const FIREBASE_DB_URL = "https://sea-chat-support-default-rtdb.firebaseio.com";
+
+function getChatId(id1: string, id2: string): string {
+  const a = Number(id1);
+  const b = Number(id2);
+  return isNaN(a) || isNaN(b)
+    ? [id1, id2].sort().join("_")
+    : `${Math.min(a, b)}_${Math.max(a, b)}`;
+}
+
+async function deleteFirebasePath(path: string): Promise<void> {
+  try {
+    await fetch(`${FIREBASE_DB_URL}${path}.json`, { method: "DELETE" });
+  } catch (err) {
+    console.error(`Firebase delete ${path} failed:`, err);
+  }
+}
+
 router.delete("/users/:id", adminAuth, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (isNaN(id)) return res.status(400).json({ error: "Invalid user id" });
-    const deleted = await db.delete(usersTable).where(eq(usersTable.id, id)).returning();
-    if (deleted.length === 0) {
+
+    const target = await db.select().from(usersTable).where(eq(usersTable.id, id));
+    if (target.length === 0) {
       return res.status(404).json({ error: "User not found" });
     }
+    const userIdStr = String(id);
+    const username = target[0].username;
+
+    const contactRows = await db
+      .select()
+      .from(userContactsTable)
+      .where(or(eq(userContactsTable.username, username), eq(userContactsTable.contactUsername, username)));
+    const otherUsernames = new Set<string>();
+    for (const c of contactRows) {
+      if (c.username !== username) otherUsernames.add(c.username);
+      if (c.contactUsername !== username) otherUsernames.add(c.contactUsername);
+    }
+
+    const otherIdRows = otherUsernames.size
+      ? await db
+          .select({ id: usersTable.id })
+          .from(usersTable)
+          .where(inArray(usersTable.username, Array.from(otherUsernames)))
+      : [];
+
+    await db
+      .delete(userContactsTable)
+      .where(or(eq(userContactsTable.username, username), eq(userContactsTable.contactUsername, username)));
+
+    await db
+      .delete(messagesTable)
+      .where(or(eq(messagesTable.sender, username), eq(messagesTable.receiver, username)));
+
+    await db.delete(usersTable).where(eq(usersTable.id, id));
+
+    const fbDeletes: Promise<void>[] = [deleteFirebasePath(`/presence/${userIdStr}`)];
+    for (const row of otherIdRows) {
+      fbDeletes.push(deleteFirebasePath(`/chats/${getChatId(userIdStr, String(row.id))}`));
+    }
+    await Promise.all(fbDeletes);
+
+    const io = getSocket();
+    if (io) {
+      io.emit("user_deleted", { id, username });
+    }
+
     return res.json({ success: true });
   } catch (err) {
     console.error("Delete user error:", err);
