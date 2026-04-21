@@ -67,6 +67,13 @@ function formatLastSeen(ts: number | null): string {
 }
 // ──────────────────────────────────────────────────────────────────────────
 
+interface ReplyTo {
+  id: string;
+  snippet: string;
+  type: Message["type"];
+  sender: string;
+}
+
 interface Message {
   id: string;
   dbId?: number | null;
@@ -78,12 +85,70 @@ interface Message {
   isSeen: boolean;
   timestamp: string;
   edited?: boolean;
+  replyTo?: ReplyTo | null;
 }
 
 interface ImagesPayload {
   urls: string[];
   names: string[];
   caption?: string;
+}
+
+// Build a short snippet describing a message for use in reply preview / quote
+function buildReplySnippet(m: { message: string; type: Message["type"]; fileName?: string | null }): string {
+  switch (m.type) {
+    case "text":
+      return m.message.length > 80 ? m.message.slice(0, 80) + "…" : m.message;
+    case "image":
+      return "Photo";
+    case "images": {
+      try {
+        const p = JSON.parse(m.message) as ImagesPayload;
+        const n = p?.urls?.length ?? 0;
+        const cap = p?.caption ? ` · ${p.caption.slice(0, 40)}` : "";
+        return `${n > 1 ? `${n} Photos` : "Photo"}${cap}`;
+      } catch { return "Photo"; }
+    }
+    case "video": return m.fileName || "Video";
+    case "pdf": return m.fileName || "Document";
+    case "voice": return "Voice message";
+    default: return "Message";
+  }
+}
+
+// ─── Linkified text — taps on URLs open them with one click ───────────────
+const URL_RX = /(https?:\/\/[^\s]+|www\.[^\s]+)/gi;
+function LinkifiedText({
+  text,
+  baseStyle,
+  linkColor,
+}: {
+  text: string;
+  baseStyle: any;
+  linkColor: string;
+}) {
+  const parts = text.split(URL_RX);
+  return (
+    <Text style={baseStyle} selectable>
+      {parts.map((part, i) => {
+        if (!part) return null;
+        if (URL_RX.test(part)) {
+          URL_RX.lastIndex = 0;
+          const url = part.startsWith("http") ? part : `https://${part}`;
+          return (
+            <Text
+              key={i}
+              style={{ color: linkColor, textDecorationLine: "underline" }}
+              onPress={() => Linking.openURL(url).catch(() => {})}
+            >
+              {part}
+            </Text>
+          );
+        }
+        return <Text key={i}>{part}</Text>;
+      })}
+    </Text>
+  );
 }
 
 function parseImagesPayload(raw: string): ImagesPayload | null {
@@ -273,14 +338,14 @@ async function downloadAndSave(
 const MessageBubble = React.memo(function MessageBubble({
   msg,
   isMine,
-  isSaved,
   onLongPress,
+  onReplyPress,
 }: {
   msg: Message;
   isMine: boolean;
   apiBase: string;
-  isSaved?: boolean;
   onLongPress?: () => void;
+  onReplyPress?: (replyId: string) => void;
 }) {
   const [playing, setPlaying] = useState(false);
   const [loadingVoice, setLoadingVoice] = useState(false);
@@ -440,19 +505,60 @@ const MessageBubble = React.memo(function MessageBubble({
     setDownloading(false);
   };
 
+  const ReplyQuote = msg.replyTo ? (
+    <Pressable
+      onPress={() => onReplyPress?.(msg.replyTo!.id)}
+      style={{
+        borderLeftWidth: 3,
+        borderLeftColor: isMine ? "rgba(255,255,255,0.7)" : SEA.navyMid,
+        backgroundColor: isMine ? "rgba(255,255,255,0.12)" : "rgba(26,35,126,0.06)",
+        paddingHorizontal: 8,
+        paddingVertical: 6,
+        borderRadius: 6,
+        marginBottom: 6,
+      }}
+    >
+      <Text
+        numberOfLines={1}
+        style={{
+          fontSize: 11,
+          fontFamily: "Inter_600SemiBold",
+          color: isMine ? "rgba(255,255,255,0.9)" : SEA.navyMid,
+        }}
+      >
+        {msg.replyTo.sender === msg.sender ? "You" : "Reply"}
+      </Text>
+      <Text
+        numberOfLines={2}
+        style={{
+          fontSize: 12,
+          fontFamily: "Inter_400Regular",
+          color: isMine ? "rgba(255,255,255,0.85)" : SEA.textSecondary,
+          marginTop: 1,
+        }}
+      >
+        {msg.replyTo.snippet}
+      </Text>
+    </Pressable>
+  ) : null;
+
   return (
     <View style={[styles.bubbleRow, isMine && styles.bubbleRowMine]}>
       {msg.type === "text" && (() => {
         const { filtered, wasCensored } = filterSensitiveContent(msg.message);
+        const linkColor = isMine ? "#BBDEFB" : "#1A237E";
         return (
         <Pressable
           onLongPress={onLongPress}
           delayLongPress={250}
           style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}
         >
-          <Text style={[styles.bubbleText, isMine ? styles.bubbleTextMine : styles.bubbleTextTheirs]} selectable>
-            {filtered}
-          </Text>
+          {ReplyQuote}
+          <LinkifiedText
+            text={filtered}
+            baseStyle={[styles.bubbleText, isMine ? styles.bubbleTextMine : styles.bubbleTextTheirs]}
+            linkColor={linkColor}
+          />
           {wasCensored && (
             <Text style={{ fontSize: 10, color: isMine ? "rgba(255,255,255,0.55)" : "#94a3b8", fontFamily: "Inter_400Regular", marginTop: 2 }}>
               Contact info is not allowed
@@ -464,7 +570,6 @@ const MessageBubble = React.memo(function MessageBubble({
                 edited
               </Text>
             )}
-            {isSaved && <Feather name="bookmark" size={11} color={isMine ? "rgba(255,255,255,0.8)" : SEA.navyMid} style={{ marginRight: 4 }} />}
             <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
               {formatTime(msg.timestamp)}
             </Text>
@@ -486,6 +591,7 @@ const MessageBubble = React.memo(function MessageBubble({
             delayLongPress={250}
             style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, { padding: 6 }]}
           >
+            {ReplyQuote && <View style={{ paddingHorizontal: 2 }}>{ReplyQuote}</View>}
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, width: tileSize * cols + (cols - 1) * 4 }}>
               {urls.map((u, i) => (
                 <Pressable key={i} onPress={() => setFullscreen(true)} onLongPress={onLongPress}>
@@ -494,12 +600,13 @@ const MessageBubble = React.memo(function MessageBubble({
               ))}
             </View>
             {payload.caption ? (
-              <Text style={[styles.bubbleText, isMine ? styles.bubbleTextMine : styles.bubbleTextTheirs, { paddingHorizontal: 6, paddingTop: 6 }]} selectable>
-                {payload.caption}
-              </Text>
+              <LinkifiedText
+                text={payload.caption}
+                baseStyle={[styles.bubbleText, isMine ? styles.bubbleTextMine : styles.bubbleTextTheirs, { paddingHorizontal: 6, paddingTop: 6 }]}
+                linkColor={isMine ? "#BBDEFB" : "#1A237E"}
+              />
             ) : null}
             <View style={[styles.timeTick, { paddingRight: 6 }]}>
-              {isSaved && <Feather name="bookmark" size={11} color={isMine ? "rgba(255,255,255,0.8)" : SEA.navyMid} style={{ marginRight: 4 }} />}
               <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
                 {formatTime(msg.timestamp)}
               </Text>
@@ -531,6 +638,7 @@ const MessageBubble = React.memo(function MessageBubble({
             onLongPress={onLongPress}
             delayLongPress={250}
           >
+            {ReplyQuote}
             <Image source={{ uri: mediaUrl }} style={styles.msgImage} contentFit="cover" />
             <View style={styles.timeTick}>
               <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, { marginTop: 4 }]}>
@@ -571,6 +679,7 @@ const MessageBubble = React.memo(function MessageBubble({
           disabled={downloading}
           style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.pdfBubble]}
         >
+          {ReplyQuote}
           <View style={styles.pdfRow}>
             <View style={[styles.pdfIconWrap, { backgroundColor: isMine ? "rgba(255,255,255,0.2)" : "#EEF0F8" }]}>
               {downloading ? (
@@ -624,6 +733,7 @@ const MessageBubble = React.memo(function MessageBubble({
           delayLongPress={250}
           style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia]}
         >
+          {ReplyQuote}
           <Pressable onPress={() => handleDownload("video")} onLongPress={onLongPress} delayLongPress={250} disabled={downloading}>
             <View style={styles.videoThumb}>
               {downloading ? (
@@ -677,6 +787,7 @@ const MessageBubble = React.memo(function MessageBubble({
           delayLongPress={250}
           style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}
         >
+          {ReplyQuote}
           <Pressable onPress={playVoice} style={styles.voiceRow} disabled={loadingVoice}>
             <View style={[styles.playBtn, { backgroundColor: isMine ? "rgba(255,255,255,0.2)" : SEA.navyMid }]}>
               {loadingVoice ? (
@@ -732,7 +843,10 @@ export default function ChatScreen() {
   const [actionMsg, setActionMsg] = useState<Message | null>(null);
   const [editingMsg, setEditingMsg] = useState<Message | null>(null);
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
-  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
+  const [replyTo, setReplyTo] = useState<ReplyTo | null>(null);
+  const replyToRef = useRef<ReplyTo | null>(null);
+  const flatListRef = useRef<FlatList<ListItem> | null>(null);
+  const listItemsRef = useRef<ListItem[]>([]);
   const inputRef = useRef<TextInput>(null);
   const isProcessingQueueRef = useRef(false);
   const uploadXhrRef = useRef<XMLHttpRequest | null>(null);
@@ -1035,23 +1149,19 @@ export default function ChatScreen() {
     return () => { socket.disconnect(); };
   }, [user, userId]);
 
-  // Load locally-hidden + saved IDs per chat
+  // Load locally-hidden IDs per chat
   useEffect(() => {
     if (!user || !userId) return;
     const chatKey = getChatId(String(user.id), String(userId));
     (async () => {
       try {
-        const [h, s] = await Promise.all([
-          AsyncStorage.getItem(`hidden_msgs:${chatKey}`),
-          AsyncStorage.getItem(`saved_msgs:${chatKey}`),
-        ]);
+        const h = await AsyncStorage.getItem(`hidden_msgs:${chatKey}`);
         if (h) setHiddenIds(new Set(JSON.parse(h)));
-        if (s) setSavedIds(new Set(JSON.parse(s)));
       } catch {}
     })();
   }, [user, userId]);
 
-  const persistSet = useCallback(async (key: "hidden_msgs" | "saved_msgs", set: Set<string>) => {
+  const persistSet = useCallback(async (key: "hidden_msgs", set: Set<string>) => {
     if (!user || !userId) return;
     const chatKey = getChatId(String(user.id), String(userId));
     try {
@@ -1068,16 +1178,30 @@ export default function ChatScreen() {
     });
   }, [persistSet]);
 
-  const toggleSaved = useCallback((m: Message) => {
-    setSavedIds((prev) => {
-      const next = new Set(prev);
-      const id = String(m.id);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      persistSet("saved_msgs", next);
-      return next;
-    });
-  }, [persistSet]);
+  const startReply = useCallback((m: Message) => {
+    const r: ReplyTo = {
+      id: String(m.id),
+      snippet: buildReplySnippet(m),
+      type: m.type,
+      sender: String(m.sender),
+    };
+    setReplyTo(r);
+    replyToRef.current = r;
+    setEditingMsg(null);
+    inputRef.current?.focus();
+  }, []);
+
+  useEffect(() => { replyToRef.current = replyTo; }, [replyTo]);
+
+  const scrollToMessage = useCallback((mid: string) => {
+    // Find index in current listItems and scroll to it
+    const idx = listItemsRef.current.findIndex(
+      (it) => it.kind === "msg" && String(it.msg.id) === String(mid)
+    );
+    if (idx >= 0) {
+      try { flatListRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.5 }); } catch {}
+    }
+  }, []);
 
   const deleteForEveryone = useCallback(async (m: Message) => {
     if (!user) return;
@@ -1148,13 +1272,14 @@ export default function ChatScreen() {
     }
 
     setText("");
+    const currentReply = replyTo;
+    setReplyTo(null);
     setSending(true);
     try {
       const chatId = getChatId(String(user.id), String(userId));
       const timestamp = new Date().toISOString();
 
-      // 1. Write to Firebase Realtime Database for live delivery
-      const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), {
+      const fbPayload: Record<string, unknown> = {
         sender: String(user.id),
         receiver: String(userId),
         message: msg,
@@ -1162,13 +1287,17 @@ export default function ChatScreen() {
         fileName: null,
         isSeen: false,
         timestamp,
-      });
+      };
+      if (currentReply) fbPayload.replyTo = currentReply;
+
+      // 1. Write to Firebase Realtime Database for live delivery
+      const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), fbPayload);
 
       // 2. Call existing API for push notification + admin panel record
       fetch(`${apiBase}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ sender: String(user.id), receiver: userId, message: msg, type: "text" }),
+        body: JSON.stringify({ sender: String(user.id), receiver: userId, message: msg, type: "text", ...(currentReply ? { replyTo: currentReply } : {}) }),
       }).then(async (res) => {
         if (res.ok && newMsgRef.key) {
           const apiMsg = await res.json();
@@ -1260,8 +1389,11 @@ export default function ChatScreen() {
 
       setUploadProgress({ loaded: 100, total: 100, percent: 100 });
       const resolvedFileName = name || json.fileName || null;
+      const currentReply = replyToRef.current;
+      replyToRef.current = null;
+      setReplyTo(null);
 
-      const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), {
+      const fbBody: Record<string, unknown> = {
         sender: String(user.id),
         receiver: String(userId),
         message: json.url,
@@ -1269,7 +1401,10 @@ export default function ChatScreen() {
         fileName: resolvedFileName,
         isSeen: false,
         timestamp,
-      });
+      };
+      if (currentReply) fbBody.replyTo = currentReply;
+
+      const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), fbBody);
 
       fetch(`${apiBase}/messages`, {
         method: "POST",
@@ -1280,6 +1415,7 @@ export default function ChatScreen() {
           message: json.url,
           type: fileType,
           fileName: resolvedFileName,
+          ...(currentReply ? { replyTo: currentReply } : {}),
         }),
       }).then(async (res) => {
         if (res.ok && newMsgRef.key) {
@@ -1316,15 +1452,15 @@ export default function ChatScreen() {
     }
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 0.6,
+      quality: 0.4,
       allowsMultipleSelection: true,
       selectionLimit: 10,
     });
     if (result.canceled || result.assets.length === 0) return;
     await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
-    // Single image: keep legacy "image" type for backward compatibility
-    if (result.assets.length === 1) {
+    // Single image with no caption: keep legacy "image" type for backward compatibility
+    if (result.assets.length === 1 && !text.trim()) {
       const asset = result.assets[0];
       await uploadAndSend(asset.uri, "image", asset.fileName ?? "image.jpg", asset.mimeType ?? "image/jpeg");
       return;
@@ -1339,6 +1475,9 @@ export default function ChatScreen() {
     setUploadProgress({ loaded: 0, total: 100, percent: 1 });
     const caption = text.trim();
     setText("");
+    const currentReply = replyToRef.current;
+    replyToRef.current = null;
+    setReplyTo(null);
     const domain = process.env.EXPO_PUBLIC_DOMAIN!;
     const uploadUrl = `https://${domain}/api/media/upload`;
     const urls: string[] = [];
@@ -1371,7 +1510,7 @@ export default function ChatScreen() {
       const payload: ImagesPayload = { urls, names, ...(caption ? { caption } : {}) };
       const messageBody = JSON.stringify(payload);
 
-      const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), {
+      const fbImagesBody: Record<string, unknown> = {
         sender: String(user.id),
         receiver: String(userId),
         message: messageBody,
@@ -1379,7 +1518,10 @@ export default function ChatScreen() {
         fileName: null,
         isSeen: false,
         timestamp,
-      });
+      };
+      if (currentReply) fbImagesBody.replyTo = currentReply;
+
+      const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), fbImagesBody);
 
       fetch(`${apiBase}/messages`, {
         method: "POST",
@@ -1389,6 +1531,7 @@ export default function ChatScreen() {
           receiver: userId,
           message: messageBody,
           type: "images",
+          ...(currentReply ? { replyTo: currentReply } : {}),
         }),
       }).then(async (res) => {
         if (res.ok && newMsgRef.key) {
@@ -1525,11 +1668,13 @@ export default function ChatScreen() {
         msg={item.msg}
         isMine={isMine(item.msg)}
         apiBase={apiBase}
-        isSaved={savedIds.has(String(item.msg.id))}
         onLongPress={() => setActionMsg(item.msg)}
+        onReplyPress={scrollToMessage}
       />
     ),
-  [isMine, apiBase, savedIds]);
+  [isMine, apiBase, scrollToMessage]);
+
+  useEffect(() => { listItemsRef.current = listItems; }, [listItems]);
 
   return (
     <View style={styles.container}>
@@ -1561,6 +1706,7 @@ export default function ChatScreen() {
 
       <KeyboardAvoidingView style={styles.flex} behavior="padding" keyboardVerticalOffset={0}>
         <FlatList
+          ref={flatListRef}
           data={listItems}
           keyExtractor={(item) => item.kind === "msg" ? item.msg.id.toString() : item.key}
           renderItem={renderChatItem}
@@ -1608,6 +1754,23 @@ export default function ChatScreen() {
             >
               <Feather name="x" size={13} color="#fff" />
               <Text style={{ color: "#fff", fontFamily: "Inter_600SemiBold", fontSize: 12 }}>Cancel</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {replyTo && !editingMsg && (
+          <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 8, backgroundColor: "#E8EAF6", borderTopWidth: 1, borderTopColor: "#C5CAE9", borderLeftWidth: 3, borderLeftColor: SEA.navyMid }}>
+            <Feather name="corner-up-left" size={14} color={SEA.navyMid} />
+            <View style={{ marginLeft: 8, flex: 1 }}>
+              <Text style={{ color: SEA.navyMid, fontFamily: "Inter_600SemiBold", fontSize: 12 }} numberOfLines={1}>
+                Replying to message
+              </Text>
+              <Text style={{ color: SEA.textSecondary, fontFamily: "Inter_400Regular", fontSize: 12 }} numberOfLines={1}>
+                {replyTo.snippet}
+              </Text>
+            </View>
+            <Pressable onPress={() => setReplyTo(null)} hitSlop={8}>
+              <Feather name="x" size={16} color={SEA.navyMid} />
             </Pressable>
           </View>
         )}
@@ -1717,9 +1880,9 @@ export default function ChatScreen() {
                 items.push({ icon: "edit-2", label: "Edit", onPress: () => startEdit(m) });
               }
               items.push({
-                icon: savedIds.has(String(m.id)) ? "bookmark" : "bookmark",
-                label: savedIds.has(String(m.id)) ? "Unsave" : "Save",
-                onPress: () => toggleSaved(m),
+                icon: "corner-up-left",
+                label: "Reply",
+                onPress: () => startReply(m),
               });
               items.push({
                 icon: "eye-off",
