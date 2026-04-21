@@ -180,6 +180,28 @@ export default function AdminDashboard({ adminUser, onLogout }: { adminUser: str
     return `${base}${sep}${params}`;
   }
 
+  function renderTextWithLinks(text: string) {
+    const urlRegex = /(https?:\/\/[^\s]+)/g;
+    const parts = text.split(urlRegex);
+    return parts.map((part, i) => {
+      if (urlRegex.test(part)) {
+        urlRegex.lastIndex = 0;
+        return (
+          <a
+            key={i}
+            href={part}
+            target="_blank"
+            rel="noreferrer"
+            style={{ color: "#60a5fa", textDecoration: "underline", wordBreak: "break-all" }}
+          >
+            {part}
+          </a>
+        );
+      }
+      return <span key={i}>{part}</span>;
+    });
+  }
+
   function AdminMediaPreview({ msg }: { msg: Message }) {
     const url = getMediaUrl(msg.message);
     const fileName = msg.fileName || msg.message.split("/").pop() || "file";
@@ -469,7 +491,7 @@ export default function AdminDashboard({ adminUser, onLogout }: { adminUser: str
                         <span style={{ color: "#475569", fontSize: 11 }}>{new Date(msg.timestamp).toLocaleString()}</span>
                       </div>
                       <div style={{ color: "#e2e8f0", fontSize: 14, wordBreak: "break-word" }}>
-                        {msg.type === "text" ? msg.message : <AdminMediaPreview msg={msg} />}
+                        {msg.type === "text" ? renderTextWithLinks(msg.message) : <AdminMediaPreview msg={msg} />}
                       </div>
                     </div>
                     <button style={{ ...btnDanger, marginLeft: 12, flexShrink: 0 }} onClick={() => handleDeleteMessage(msg.id)}>Delete</button>

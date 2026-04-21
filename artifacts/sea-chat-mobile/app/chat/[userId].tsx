@@ -1,5 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import { Audio } from "expo-av";
+import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Haptics from "expo-haptics";
@@ -423,9 +424,25 @@ const MessageBubble = React.memo(function MessageBubble({
     <View style={[styles.bubbleRow, isMine && styles.bubbleRowMine]}>
       {msg.type === "text" && (() => {
         const { filtered, wasCensored } = filterSensitiveContent(msg.message);
+        const handleCopy = () => {
+          Alert.alert("Message", undefined, [
+            {
+              text: "Copy",
+              onPress: async () => {
+                await Clipboard.setStringAsync(filtered);
+                await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              },
+            },
+            { text: "Cancel", style: "cancel" },
+          ]);
+        };
         return (
-        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}>
-          <Text style={[styles.bubbleText, isMine ? styles.bubbleTextMine : styles.bubbleTextTheirs]}>
+        <Pressable
+          onLongPress={handleCopy}
+          delayLongPress={250}
+          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}
+        >
+          <Text style={[styles.bubbleText, isMine ? styles.bubbleTextMine : styles.bubbleTextTheirs]} selectable>
             {filtered}
           </Text>
           {wasCensored && (
@@ -439,7 +456,7 @@ const MessageBubble = React.memo(function MessageBubble({
             </Text>
             <SeenTick isSeen={msg.isSeen} isMine={isMine} />
           </View>
-        </View>
+        </Pressable>
         );
       })()}
 
