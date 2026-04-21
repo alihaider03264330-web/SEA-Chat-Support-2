@@ -1330,8 +1330,10 @@ export default function ChatScreen() {
     const chatId = getChatId(String(user.id), String(userId));
     const timestamp = new Date().toISOString();
     const domain = process.env.EXPO_PUBLIC_DOMAIN!;
-    // 10 MB threshold — simple upload is faster for small files
-    const SIMPLE_UPLOAD_THRESHOLD = 10 * 1024 * 1024;
+    // 50 MB threshold — FileSystem.uploadAsync streams natively without base64,
+    // so for big PDFs (notes/books) it's the fastest path. Below 50 MB, plain XHR
+    // multipart gives accurate live progress.
+    const SIMPLE_UPLOAD_THRESHOLD = 50 * 1024 * 1024;
 
     try {
       // Check file size to decide upload strategy

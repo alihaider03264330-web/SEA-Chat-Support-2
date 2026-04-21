@@ -1,4 +1,4 @@
-# EAS Build — v1.7.0
+# EAS Build — v1.7.1
 
 ## Status: Blocked by free-tier monthly limit
 
@@ -22,7 +22,16 @@ Alternative: upgrade the Expo account plan to build now.
 Build ID `f458d7ba-c146-43ac-bc0a-2030e846ad5d` — submitted earlier in session,
 includes edit/delete msgs, multi-image, admin login, copy, clickable links in admin.
 
-## v1.7.0 changes (ready to ship)
+## v1.7.1 changes (ready to ship)
+1. **Bigger PDFs allowed**: server body limit raised from 50 MB → **250 MB**,
+   so students/teachers can send large notes & books.
+2. **Much faster uploads**:
+   - Chunk size 2 MB → **8 MB** (a 100 MB PDF goes from 50 round-trips to 13).
+   - Parallel chunks 5 → **8**.
+   - Simple-upload threshold 10 MB → **50 MB** (uses native streaming for big files).
+3. App version bumped to **1.7.1**.
+
+## v1.7.0 changes (already in code)
 1. Removed **Save** option from chat menu (and bookmark icons in bubbles).
 2. **One-tap clickable links** in chat (LinkifiedText component).
 3. **Faster image uploads**: ImagePicker quality lowered 0.6 → 0.4.

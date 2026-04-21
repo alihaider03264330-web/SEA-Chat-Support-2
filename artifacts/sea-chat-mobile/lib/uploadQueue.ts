@@ -21,9 +21,10 @@ export interface PendingUpload {
 
 const QUEUE_KEY = "sea_upload_queue_v2";
 const MAX_RETRIES = 3;
-// 2 MB per chunk — base64-encoded → ~2.66 MB per request, well within 50 MB body limit
-// Larger chunks = fewer round-trips = faster upload on good connections
-export const CHUNK_SIZE = 2 * 1024 * 1024;
+// 8 MB per chunk — base64-encoded → ~10.7 MB per request, well within 250 MB body limit
+// Larger chunks = far fewer round-trips = much faster upload on good connections
+// (a 100 MB PDF goes from 50 chunks down to 13)
+export const CHUNK_SIZE = 8 * 1024 * 1024;
 
 export async function enqueueUpload(
   item: Omit<PendingUpload, "retries">
@@ -286,8 +287,8 @@ export async function uploadInChunks(
   let uploadedCount = alreadyDoneCount;
   let lastResult: { done: boolean; url?: string; fileName?: string } | null = null;
 
-  // Upload in parallel batches of 5 for speed, with per-chunk retry for reliability
-  const PARALLEL = 5;
+  // Upload in parallel batches of 8 for speed, with per-chunk retry for reliability
+  const PARALLEL = 8;
 
   for (let batchStart = 0; batchStart < pendingChunks.length; batchStart += PARALLEL) {
     // Check for cancel only between batches (not mid-batch) for clean cancellation
