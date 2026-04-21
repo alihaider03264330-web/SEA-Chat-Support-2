@@ -12,6 +12,7 @@ import * as IntentLauncher from "expo-intent-launcher";
 import * as Notifications from "expo-notifications";
 import { router, useLocalSearchParams } from "expo-router";
 import * as Sharing from "expo-sharing";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -72,10 +73,25 @@ interface Message {
   sender: string;
   receiver: string;
   message: string;
-  type: "text" | "image" | "pdf" | "voice" | "video";
+  type: "text" | "image" | "pdf" | "voice" | "video" | "images";
   fileName: string | null;
   isSeen: boolean;
   timestamp: string;
+  edited?: boolean;
+}
+
+interface ImagesPayload {
+  urls: string[];
+  names: string[];
+  caption?: string;
+}
+
+function parseImagesPayload(raw: string): ImagesPayload | null {
+  try {
+    const v = JSON.parse(raw);
+    if (v && Array.isArray(v.urls)) return v as ImagesPayload;
+  } catch {}
+  return null;
 }
 
 function getInitials(name: string) {
@@ -257,10 +273,14 @@ async function downloadAndSave(
 const MessageBubble = React.memo(function MessageBubble({
   msg,
   isMine,
+  isSaved,
+  onLongPress,
 }: {
   msg: Message;
   isMine: boolean;
   apiBase: string;
+  isSaved?: boolean;
+  onLongPress?: () => void;
 }) {
   const [playing, setPlaying] = useState(false);
   const [loadingVoice, setLoadingVoice] = useState(false);
@@ -424,21 +444,9 @@ const MessageBubble = React.memo(function MessageBubble({
     <View style={[styles.bubbleRow, isMine && styles.bubbleRowMine]}>
       {msg.type === "text" && (() => {
         const { filtered, wasCensored } = filterSensitiveContent(msg.message);
-        const handleCopy = () => {
-          Alert.alert("Message", undefined, [
-            {
-              text: "Copy",
-              onPress: async () => {
-                await Clipboard.setStringAsync(filtered);
-                await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-              },
-            },
-            { text: "Cancel", style: "cancel" },
-          ]);
-        };
         return (
         <Pressable
-          onLongPress={handleCopy}
+          onLongPress={onLongPress}
           delayLongPress={250}
           style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}
         >
@@ -451,6 +459,12 @@ const MessageBubble = React.memo(function MessageBubble({
             </Text>
           )}
           <View style={styles.timeTick}>
+            {msg.edited && (
+              <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, { fontStyle: "italic", marginRight: 4 }]}>
+                edited
+              </Text>
+            )}
+            {isSaved && <Feather name="bookmark" size={11} color={isMine ? "rgba(255,255,255,0.8)" : SEA.navyMid} style={{ marginRight: 4 }} />}
             <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
               {formatTime(msg.timestamp)}
             </Text>
@@ -460,11 +474,62 @@ const MessageBubble = React.memo(function MessageBubble({
         );
       })()}
 
+      {msg.type === "images" && (() => {
+        const payload = parseImagesPayload(msg.message);
+        if (!payload || payload.urls.length === 0) return null;
+        const urls = payload.urls.map((u) => u.startsWith("http") ? u : `https://${process.env.EXPO_PUBLIC_DOMAIN}${u}`);
+        const cols = urls.length === 1 ? 1 : 2;
+        const tileSize = (Math.min(screenW * 0.72, 280) - (cols - 1) * 4) / cols;
+        return (
+          <Pressable
+            onLongPress={onLongPress}
+            delayLongPress={250}
+            style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, { padding: 6 }]}
+          >
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, width: tileSize * cols + (cols - 1) * 4 }}>
+              {urls.map((u, i) => (
+                <Pressable key={i} onPress={() => setFullscreen(true)} onLongPress={onLongPress}>
+                  <Image source={{ uri: u }} style={{ width: tileSize, height: tileSize, borderRadius: 8 }} contentFit="cover" />
+                </Pressable>
+              ))}
+            </View>
+            {payload.caption ? (
+              <Text style={[styles.bubbleText, isMine ? styles.bubbleTextMine : styles.bubbleTextTheirs, { paddingHorizontal: 6, paddingTop: 6 }]} selectable>
+                {payload.caption}
+              </Text>
+            ) : null}
+            <View style={[styles.timeTick, { paddingRight: 6 }]}>
+              {isSaved && <Feather name="bookmark" size={11} color={isMine ? "rgba(255,255,255,0.8)" : SEA.navyMid} style={{ marginRight: 4 }} />}
+              <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
+                {formatTime(msg.timestamp)}
+              </Text>
+              <SeenTick isSeen={msg.isSeen} isMine={isMine} />
+            </View>
+            <Modal visible={fullscreen} transparent animationType="fade" onRequestClose={() => setFullscreen(false)}>
+              <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.97)" }}>
+                <Pressable style={{ position: "absolute", top: 48, right: 20, zIndex: 10, padding: 10, backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 24 }} onPress={() => setFullscreen(false)}>
+                  <Feather name="x" size={24} color="#fff" />
+                </Pressable>
+                <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}>
+                  {urls.map((u, i) => (
+                    <View key={i} style={{ width: screenW, height: screenH, justifyContent: "center", alignItems: "center" }}>
+                      <Image source={{ uri: u }} style={{ width: screenW, height: screenH * 0.85 }} contentFit="contain" />
+                    </View>
+                  ))}
+                </ScrollView>
+              </View>
+            </Modal>
+          </Pressable>
+        );
+      })()}
+
       {msg.type === "image" && (
         <>
           <Pressable
             style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia]}
             onPress={() => setFullscreen(true)}
+            onLongPress={onLongPress}
+            delayLongPress={250}
           >
             <Image source={{ uri: mediaUrl }} style={styles.msgImage} contentFit="cover" />
             <View style={styles.timeTick}>
@@ -501,6 +566,8 @@ const MessageBubble = React.memo(function MessageBubble({
       {msg.type === "pdf" && (
         <Pressable
           onPress={() => handleDownload("pdf")}
+          onLongPress={onLongPress}
+          delayLongPress={250}
           disabled={downloading}
           style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.pdfBubble]}
         >
@@ -552,8 +619,12 @@ const MessageBubble = React.memo(function MessageBubble({
       )}
 
       {msg.type === "video" && (
-        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia]}>
-          <Pressable onPress={() => handleDownload("video")} disabled={downloading}>
+        <Pressable
+          onLongPress={onLongPress}
+          delayLongPress={250}
+          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia]}
+        >
+          <Pressable onPress={() => handleDownload("video")} onLongPress={onLongPress} delayLongPress={250} disabled={downloading}>
             <View style={styles.videoThumb}>
               {downloading ? (
                 <ActivityIndicator size="large" color="#fff" />
@@ -597,11 +668,15 @@ const MessageBubble = React.memo(function MessageBubble({
             </Text>
             <SeenTick isSeen={msg.isSeen} isMine={isMine} />
           </View>
-        </View>
+        </Pressable>
       )}
 
       {msg.type === "voice" && (
-        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}>
+        <Pressable
+          onLongPress={onLongPress}
+          delayLongPress={250}
+          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}
+        >
           <Pressable onPress={playVoice} style={styles.voiceRow} disabled={loadingVoice}>
             <View style={[styles.playBtn, { backgroundColor: isMine ? "rgba(255,255,255,0.2)" : SEA.navyMid }]}>
               {loadingVoice ? (
@@ -634,7 +709,7 @@ const MessageBubble = React.memo(function MessageBubble({
             </Text>
             <SeenTick isSeen={msg.isSeen} isMine={isMine} />
           </View>
-        </View>
+        </Pressable>
       )}
     </View>
   );
@@ -654,6 +729,10 @@ export default function ChatScreen() {
   const [recording, setRecording] = useState<Audio.Recording | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [otherUserPresence, setOtherUserPresence] = useState<PresenceData | null>(null);
+  const [actionMsg, setActionMsg] = useState<Message | null>(null);
+  const [editingMsg, setEditingMsg] = useState<Message | null>(null);
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
   const inputRef = useRef<TextInput>(null);
   const isProcessingQueueRef = useRef(false);
   const uploadXhrRef = useRef<XMLHttpRequest | null>(null);
@@ -956,9 +1035,118 @@ export default function ChatScreen() {
     return () => { socket.disconnect(); };
   }, [user, userId]);
 
+  // Load locally-hidden + saved IDs per chat
+  useEffect(() => {
+    if (!user || !userId) return;
+    const chatKey = getChatId(String(user.id), String(userId));
+    (async () => {
+      try {
+        const [h, s] = await Promise.all([
+          AsyncStorage.getItem(`hidden_msgs:${chatKey}`),
+          AsyncStorage.getItem(`saved_msgs:${chatKey}`),
+        ]);
+        if (h) setHiddenIds(new Set(JSON.parse(h)));
+        if (s) setSavedIds(new Set(JSON.parse(s)));
+      } catch {}
+    })();
+  }, [user, userId]);
+
+  const persistSet = useCallback(async (key: "hidden_msgs" | "saved_msgs", set: Set<string>) => {
+    if (!user || !userId) return;
+    const chatKey = getChatId(String(user.id), String(userId));
+    try {
+      await AsyncStorage.setItem(`${key}:${chatKey}`, JSON.stringify([...set]));
+    } catch {}
+  }, [user, userId]);
+
+  const hideForMe = useCallback((m: Message) => {
+    setHiddenIds((prev) => {
+      const next = new Set(prev);
+      next.add(String(m.id));
+      persistSet("hidden_msgs", next);
+      return next;
+    });
+  }, [persistSet]);
+
+  const toggleSaved = useCallback((m: Message) => {
+    setSavedIds((prev) => {
+      const next = new Set(prev);
+      const id = String(m.id);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      persistSet("saved_msgs", next);
+      return next;
+    });
+  }, [persistSet]);
+
+  const deleteForEveryone = useCallback(async (m: Message) => {
+    if (!user) return;
+    try {
+      const chatId = getChatId(String(user.id), String(userId));
+      await remove(ref(rtdb, `/chats/${chatId}/messages/${m.id}`));
+      if (m.dbId) {
+        fetch(`${apiBase}/messages/${m.dbId}?sender=${user.id}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => {});
+      }
+    } catch (err) {
+      Alert.alert("Failed", "Could not delete message.");
+    }
+  }, [user, userId, apiBase, token]);
+
+  const startEdit = useCallback((m: Message) => {
+    if (m.type !== "text") return;
+    setEditingMsg(m);
+    setText(m.message);
+    inputRef.current?.focus();
+  }, []);
+
+  const copyMessageText = useCallback(async (m: Message) => {
+    let toCopy = m.message;
+    if (m.type === "images") {
+      const p = parseImagesPayload(m.message);
+      toCopy = p?.caption ?? "";
+    } else if (m.type !== "text") {
+      toCopy = m.message;
+    }
+    if (!toCopy) return;
+    await Clipboard.setStringAsync(toCopy);
+    await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  }, []);
+
+  const isMineLocal = (m: Message) => String(m.sender) === String(user?.id);
+
   const sendText = async () => {
     if (!text.trim() || !user) return;
     const msg = text.trim();
+
+    // Edit mode: update existing message
+    if (editingMsg) {
+      const target = editingMsg;
+      setText("");
+      setEditingMsg(null);
+      setSending(true);
+      try {
+        const chatId = getChatId(String(user.id), String(userId));
+        const fbKey = String(target.id);
+        await update(ref(rtdb, `/chats/${chatId}/messages/${fbKey}`), {
+          message: msg,
+          edited: true,
+        });
+        if (target.dbId) {
+          fetch(`${apiBase}/messages/${target.dbId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ sender: String(user.id), message: msg }),
+          }).catch(() => {});
+        }
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+
     setText("");
     setSending(true);
     try {
@@ -1130,12 +1318,91 @@ export default function ChatScreen() {
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       quality: 0.6,
       allowsMultipleSelection: true,
+      selectionLimit: 10,
     });
-    if (!result.canceled && result.assets.length > 0) {
-      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      for (const asset of result.assets) {
-        await uploadAndSend(asset.uri, "image", asset.fileName ?? "image.jpg", asset.mimeType ?? "image/jpeg");
+    if (result.canceled || result.assets.length === 0) return;
+    await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+
+    // Single image: keep legacy "image" type for backward compatibility
+    if (result.assets.length === 1) {
+      const asset = result.assets[0];
+      await uploadAndSend(asset.uri, "image", asset.fileName ?? "image.jpg", asset.mimeType ?? "image/jpeg");
+      return;
+    }
+
+    // Multi-image: upload all, then send as single bundled "images" message with optional caption
+    if (!user || isProcessingQueueRef.current) return;
+    isProcessingQueueRef.current = true;
+    uploadCancelledRef.current = false;
+    setSending(true);
+    setSendingType("image");
+    setUploadProgress({ loaded: 0, total: 100, percent: 1 });
+    const caption = text.trim();
+    setText("");
+    const domain = process.env.EXPO_PUBLIC_DOMAIN!;
+    const uploadUrl = `https://${domain}/api/media/upload`;
+    const urls: string[] = [];
+    const names: string[] = [];
+    try {
+      for (let i = 0; i < result.assets.length; i++) {
+        if (uploadCancelledRef.current) break;
+        const asset = result.assets[i];
+        const fname = asset.fileName ?? `image_${i + 1}.jpg`;
+        const json = await uploadWithProgress(
+          uploadUrl,
+          asset.uri,
+          fname,
+          asset.mimeType ?? "image/jpeg",
+          "image",
+          token ?? "",
+          (p) => {
+            const overallPct = Math.round(((i + p.percent / 100) / result.assets.length) * 100);
+            setUploadProgress({ loaded: overallPct, total: 100, percent: overallPct });
+          },
+          uploadXhrRef
+        );
+        urls.push(json.url);
+        names.push(json.fileName);
       }
+      if (urls.length === 0) return;
+
+      const chatId = getChatId(String(user.id), String(userId));
+      const timestamp = new Date().toISOString();
+      const payload: ImagesPayload = { urls, names, ...(caption ? { caption } : {}) };
+      const messageBody = JSON.stringify(payload);
+
+      const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), {
+        sender: String(user.id),
+        receiver: String(userId),
+        message: messageBody,
+        type: "images",
+        fileName: null,
+        isSeen: false,
+        timestamp,
+      });
+
+      fetch(`${apiBase}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          sender: String(user.id),
+          receiver: userId,
+          message: messageBody,
+          type: "images",
+        }),
+      }).then(async (res) => {
+        if (res.ok && newMsgRef.key) {
+          const apiMsg = await res.json();
+          update(ref(rtdb, `/chats/${chatId}/messages/${newMsgRef.key}`), { dbId: apiMsg.id }).catch(() => {});
+        }
+      }).catch(() => {});
+    } catch (err) {
+      Alert.alert("Upload Failed", err instanceof Error ? err.message : "Could not send images.");
+    } finally {
+      setSending(false);
+      setSendingType(null);
+      setUploadProgress(null);
+      isProcessingQueueRef.current = false;
     }
   };
 
@@ -1234,6 +1501,7 @@ export default function ChatScreen() {
     const result: ListItem[] = [];
     let lastDateStr = "";
     for (const msg of messages) {
+      if (hiddenIds.has(String(msg.id))) continue;
       const d = new Date(msg.timestamp);
       const dateStr = d.toDateString();
       if (dateStr !== lastDateStr) {
@@ -1243,7 +1511,7 @@ export default function ChatScreen() {
       result.push({ kind: "msg", msg });
     }
     return result;
-  }, [messages]);
+  }, [messages, hiddenIds]);
 
   const renderChatItem = useCallback(({ item }: { item: ListItem }) =>
     item.kind === "sep" ? (
@@ -1253,9 +1521,15 @@ export default function ChatScreen() {
         <View style={styles.dateSepLine} />
       </View>
     ) : (
-      <MessageBubble msg={item.msg} isMine={isMine(item.msg)} apiBase={apiBase} />
+      <MessageBubble
+        msg={item.msg}
+        isMine={isMine(item.msg)}
+        apiBase={apiBase}
+        isSaved={savedIds.has(String(item.msg.id))}
+        onLongPress={() => setActionMsg(item.msg)}
+      />
     ),
-  [isMine, apiBase]);
+  [isMine, apiBase, savedIds]);
 
   return (
     <View style={styles.container}>
@@ -1338,8 +1612,20 @@ export default function ChatScreen() {
           </View>
         )}
 
+        {editingMsg && (
+          <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 8, backgroundColor: "#FEF3C7", borderTopWidth: 1, borderTopColor: "#FDE68A" }}>
+            <Feather name="edit-2" size={14} color="#92400E" />
+            <Text style={{ marginLeft: 8, flex: 1, color: "#92400E", fontFamily: "Inter_500Medium", fontSize: 13 }} numberOfLines={1}>
+              Editing message
+            </Text>
+            <Pressable onPress={() => { setEditingMsg(null); setText(""); }} hitSlop={8}>
+              <Feather name="x" size={16} color="#92400E" />
+            </Pressable>
+          </View>
+        )}
+
         <View style={[styles.inputBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-          <Pressable onPress={pickImage} style={styles.actionBtn} hitSlop={8}>
+          <Pressable onPress={pickImage} style={styles.actionBtn} hitSlop={8} disabled={!!editingMsg}>
             <Feather name="image" size={22} color={SEA.navyLight} />
           </Pressable>
           <Pressable onPress={pickVideo} style={styles.actionBtn} hitSlop={8}>
@@ -1400,6 +1686,75 @@ export default function ChatScreen() {
           )}
         </View>
       </KeyboardAvoidingView>
+
+      <Modal
+        visible={!!actionMsg}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setActionMsg(null)}
+      >
+        <Pressable
+          onPress={() => setActionMsg(null)}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" }}
+        >
+          <Pressable
+            onPress={(e) => e.stopPropagation()}
+            style={{ backgroundColor: "#fff", borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingTop: 8, paddingBottom: insets.bottom + 12 }}
+          >
+            <View style={{ alignItems: "center", paddingVertical: 6 }}>
+              <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#E2E8F0" }} />
+            </View>
+            {actionMsg && (() => {
+              const m = actionMsg;
+              const mine = isMineLocal(m);
+              const isText = m.type === "text";
+              const hasCopyable = isText || (m.type === "images" && !!parseImagesPayload(m.message)?.caption);
+              const items: { icon: keyof typeof Feather.glyphMap; label: string; danger?: boolean; onPress: () => void }[] = [];
+              if (hasCopyable) {
+                items.push({ icon: "copy", label: "Copy", onPress: () => copyMessageText(m) });
+              }
+              if (mine && isText) {
+                items.push({ icon: "edit-2", label: "Edit", onPress: () => startEdit(m) });
+              }
+              items.push({
+                icon: savedIds.has(String(m.id)) ? "bookmark" : "bookmark",
+                label: savedIds.has(String(m.id)) ? "Unsave" : "Save",
+                onPress: () => toggleSaved(m),
+              });
+              items.push({
+                icon: "eye-off",
+                label: "Delete for me",
+                onPress: () => hideForMe(m),
+              });
+              if (mine) {
+                items.push({
+                  icon: "trash-2",
+                  label: "Delete for everyone",
+                  danger: true,
+                  onPress: () => {
+                    Alert.alert("Delete for everyone?", "This message will be removed for both of you.", [
+                      { text: "Cancel", style: "cancel" },
+                      { text: "Delete", style: "destructive", onPress: () => deleteForEveryone(m) },
+                    ]);
+                  },
+                });
+              }
+              return items.map((it) => (
+                <Pressable
+                  key={it.label}
+                  onPress={() => { setActionMsg(null); setTimeout(() => it.onPress(), 50); }}
+                  style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", paddingHorizontal: 22, paddingVertical: 14 }, pressed && { backgroundColor: "#F1F5F9" }]}
+                >
+                  <Feather name={it.icon} size={20} color={it.danger ? "#dc2626" : SEA.navyMid} />
+                  <Text style={{ marginLeft: 16, fontSize: 15, fontFamily: "Inter_500Medium", color: it.danger ? "#dc2626" : SEA.textPrimary }}>
+                    {it.label}
+                  </Text>
+                </Pressable>
+              ));
+            })()}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }

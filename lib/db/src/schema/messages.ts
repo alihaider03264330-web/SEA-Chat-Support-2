@@ -11,6 +11,8 @@ export const messagesTable = pgTable("messages", {
   fileName: text("file_name"),
   isSeen: boolean("is_seen").default(false).notNull(),
   timestamp: timestamp("timestamp").defaultNow().notNull(),
+  editedAt: timestamp("edited_at"),
+  deletedAt: timestamp("deleted_at"),
 });
 
 export const insertMessageSchema = createInsertSchema(messagesTable).omit({ id: true, timestamp: true });

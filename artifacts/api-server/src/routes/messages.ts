@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { messagesTable, usersTable } from "@workspace/db/schema";
-import { and, or, eq, asc, inArray, count } from "drizzle-orm";
+import { and, or, eq, asc, inArray, count, isNull } from "drizzle-orm";
 import { getSocket } from "../socket";
 
 const router = Router();
@@ -99,9 +99,12 @@ router.get("/", async (req, res) => {
       .select()
       .from(messagesTable)
       .where(
-        or(
-          and(eq(messagesTable.sender, sender), eq(messagesTable.receiver, receiver)),
-          and(eq(messagesTable.sender, receiver), eq(messagesTable.receiver, sender))
+        and(
+          isNull(messagesTable.deletedAt),
+          or(
+            and(eq(messagesTable.sender, sender), eq(messagesTable.receiver, receiver)),
+            and(eq(messagesTable.sender, receiver), eq(messagesTable.receiver, sender))
+          )
         )
       )
       .orderBy(asc(messagesTable.timestamp));
@@ -250,6 +253,73 @@ router.post("/mark-seen", async (req, res) => {
   } catch (err) {
     console.error("Mark seen error:", err);
     return res.status(500).json({ error: "Failed to mark messages as seen" });
+  }
+});
+
+// Edit a message (sender only). Body: { sender, message }
+router.patch("/:id", async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) return res.status(400).json({ error: "Invalid message id" });
+    const { sender, message } = req.body as { sender: string; message: string };
+    if (!sender || typeof message !== "string") {
+      return res.status(400).json({ error: "sender and message required" });
+    }
+    const existing = await db.select().from(messagesTable).where(eq(messagesTable.id, id));
+    if (!existing[0]) return res.status(404).json({ error: "Message not found" });
+    if (String(existing[0].sender) !== String(sender)) {
+      return res.status(403).json({ error: "Only sender can edit" });
+    }
+    if (existing[0].type !== "text") {
+      return res.status(400).json({ error: "Only text messages can be edited" });
+    }
+    const finalMessage = maskSensitiveData(message);
+    const updated = await db
+      .update(messagesTable)
+      .set({ message: finalMessage, editedAt: new Date() })
+      .where(eq(messagesTable.id, id))
+      .returning();
+    const msg = updated[0];
+    const io = getSocket();
+    if (io) {
+      io.to(`user:${msg.sender}`).emit("message_edited", msg);
+      io.to(`user:${msg.receiver}`).emit("message_edited", msg);
+    }
+    return res.json(msg);
+  } catch (err) {
+    console.error("Edit message error:", err);
+    return res.status(500).json({ error: "Failed to edit message" });
+  }
+});
+
+// Soft-delete a message for everyone (sender only). Sets deletedAt.
+router.delete("/:id", async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) return res.status(400).json({ error: "Invalid message id" });
+    const { sender } = req.query as { sender?: string };
+    if (!sender) return res.status(400).json({ error: "sender required" });
+    const existing = await db.select().from(messagesTable).where(eq(messagesTable.id, id));
+    if (!existing[0]) return res.status(404).json({ error: "Message not found" });
+    if (String(existing[0].sender) !== String(sender)) {
+      return res.status(403).json({ error: "Only sender can delete" });
+    }
+    const updated = await db
+      .update(messagesTable)
+      .set({ deletedAt: new Date() })
+      .where(eq(messagesTable.id, id))
+      .returning();
+    const msg = updated[0];
+    const io = getSocket();
+    if (io) {
+      const payload = { id: msg.id, sender: msg.sender, receiver: msg.receiver };
+      io.to(`user:${msg.sender}`).emit("message_deleted", payload);
+      io.to(`user:${msg.receiver}`).emit("message_deleted", payload);
+    }
+    return res.json({ success: true });
+  } catch (err) {
+    console.error("Delete message error:", err);
+    return res.status(500).json({ error: "Failed to delete message" });
   }
 });
 

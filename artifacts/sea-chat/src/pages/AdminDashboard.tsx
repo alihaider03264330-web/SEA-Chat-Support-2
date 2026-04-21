@@ -6,7 +6,7 @@ import {
 } from "@/lib/adminApi";
 
 type User = { id: number; username: string; displayName: string; role: string; createdAt: string };
-type Message = { id: number; sender: string; receiver: string; message: string; type: string; timestamp: string; fileName: string | null };
+type Message = { id: number; sender: string; receiver: string; message: string; type: string; timestamp: string; fileName: string | null; editedAt?: string | null; deletedAt?: string | null };
 type Contact = { id: number; username: string; contactUsername: string };
 type Conversation = { user1: string; user2: string; lastMessage: string; lastTime: string; count: number };
 type Tab = "users" | "contacts" | "conversations" | "messages";
@@ -203,6 +203,38 @@ export default function AdminDashboard({ adminUser, onLogout }: { adminUser: str
   }
 
   function AdminMediaPreview({ msg }: { msg: Message }) {
+    if (msg.type === "images") {
+      let payload: { urls: string[]; names?: string[]; caption?: string } | null = null;
+      try {
+        const v = JSON.parse(msg.message);
+        if (v && Array.isArray(v.urls)) payload = v;
+      } catch {}
+      if (!payload) return <span style={{ color: "#94a3b8", fontStyle: "italic" }}>(invalid image bundle)</span>;
+      return (
+        <div style={{ marginTop: 6 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {payload.urls.map((u, i) => {
+              const fullUrl = getMediaUrl(u);
+              const fName = payload!.names?.[i] || u.split("/").pop() || `image_${i + 1}.jpg`;
+              const dl = getDownloadUrl(u, fName);
+              return (
+                <div key={i} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <a href={fullUrl} target="_blank" rel="noreferrer">
+                    <img src={fullUrl} alt={fName} style={{ width: 140, height: 140, objectFit: "cover", borderRadius: 6, border: "1px solid #334155", cursor: "pointer" }} />
+                  </a>
+                  <a href={dl} download={fName} style={{ color: "#60a5fa", fontSize: 11, textDecoration: "none", textAlign: "center" }}>⬇</a>
+                </div>
+              );
+            })}
+          </div>
+          {payload.caption && (
+            <div style={{ marginTop: 8, color: "#e2e8f0", fontSize: 14, wordBreak: "break-word" }}>
+              {renderTextWithLinks(payload.caption)}
+            </div>
+          )}
+        </div>
+      );
+    }
     const url = getMediaUrl(msg.message);
     const fileName = msg.fileName || msg.message.split("/").pop() || "file";
     const dlUrl = getDownloadUrl(msg.message, fileName);
@@ -488,9 +520,15 @@ export default function AdminDashboard({ adminUser, onLogout }: { adminUser: str
                         <span style={{ color: "#34d399", fontWeight: 700, fontSize: 13 }}>{getDisplayName(msg.receiver)}</span>
                         <span style={{ color: "#94a3b8", fontSize: 11 }}>(@{getUsername(msg.receiver)})</span>
                         <span style={{ background: "#334155", borderRadius: 4, padding: "1px 6px", fontSize: 11, color: "#94a3b8" }}>{msg.type}</span>
+                        {msg.editedAt && (
+                          <span title={`edited ${new Date(msg.editedAt).toLocaleString()}`} style={{ background: "#78350f", borderRadius: 4, padding: "1px 6px", fontSize: 11, color: "#fef3c7" }}>edited</span>
+                        )}
+                        {msg.deletedAt && (
+                          <span title={`deleted ${new Date(msg.deletedAt).toLocaleString()}`} style={{ background: "#7f1d1d", borderRadius: 4, padding: "1px 6px", fontSize: 11, color: "#fee2e2" }}>deleted</span>
+                        )}
                         <span style={{ color: "#475569", fontSize: 11 }}>{new Date(msg.timestamp).toLocaleString()}</span>
                       </div>
-                      <div style={{ color: "#e2e8f0", fontSize: 14, wordBreak: "break-word" }}>
+                      <div style={{ color: "#e2e8f0", fontSize: 14, wordBreak: "break-word", opacity: msg.deletedAt ? 0.55 : 1, fontStyle: msg.deletedAt ? "italic" : "normal" }}>
                         {msg.type === "text" ? renderTextWithLinks(msg.message) : <AdminMediaPreview msg={msg} />}
                       </div>
                     </div>
