@@ -1,17 +1,32 @@
 # EAS Android Build Result
 
-## Latest Build (v1.5.0 — IN PROGRESS ⏳)
+## Latest Build (v1.6.0 — IN PROGRESS ⏳)
 
-- **Build ID**: 8c58463e-6747-4d54-a1da-4652c71a7d2b
+- **Build ID**: f458d7ba-c146-43ac-bc0a-2030e846ad5d
 - **Platform**: Android
 - **Profile**: production
 - **Distribution**: internal (APK)
-- **Status**: IN_QUEUE
-- **Version**: 1.5.0
-- **Root Cause Fixed**: EAS uses `pnpm install --frozen-lockfile`. package.json had duplicate `expo`/`react`/`react-native` entries across devDeps+deps. Fixed package.json AND regenerated the root pnpm-lock.yaml so lockfile matches.
+- **Status**: SUBMITTED (queued)
+- **Version**: 1.6.0
 
 **Build dashboard:**
-https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/8c58463e-6747-4d54-a1da-4652c71a7d2b
+https://expo.dev/accounts/aliraza121212/projects/sea-chat-mobile/builds/f458d7ba-c146-43ac-bc0a-2030e846ad5d
+
+## v1.6.0 Changes (since v1.5.0)
+
+- Edit and delete messages
+- Multi-image uploads in a single send
+- Admin login with own credentials
+- Delete all user data (admin)
+- Copy chat messages
+- Clickable links in admin panel
+
+---
+
+## Previous Build (v1.5.0)
+
+- **Build ID**: 8c58463e-6747-4d54-a1da-4652c71a7d2b
+- Faster chunked uploads, working Cancel button, online/last-seen on contacts list
 
 ---
 
