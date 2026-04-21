@@ -83,13 +83,13 @@
       "typedRoutes": true,
       "reactCompiler": true
     },
-    "owner": "aliraza121212",
+    "owner": "academy123456",
     "extra": {
-      "eas": {
-        "projectId": "61b51e87-c46e-461e-915c-ce7e1b9146e6"
-      },
       "router": {
         "origin": "https://replit.com/"
+      },
+      "eas": {
+        "projectId": "502e4b01-fa44-40d3-9608-818cdf16037b"
       }
     }
   }

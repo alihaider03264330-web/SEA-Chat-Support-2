@@ -1,42 +1,44 @@
-# EAS Build — v1.7.1
+# EAS Build — v1.7.1 (academy123456 account)
 
-## Status: Blocked by free-tier monthly limit
+## Status: Submitted & queued
 
-Submitted on April 21, 2026. EAS rejected the build with:
+The mobile app has been switched to a new Expo account: **academy123456**
+(previous owner was `aliraza121212`, which had hit its monthly free-tier
+build limit until May 1, 2026).
 
-> This account has used its Android builds from the Free plan this month,
-> which will reset in 9 days (on Fri May 01 2026).
+A brand-new EAS project was created automatically: `@academy123456/sea-chat-mobile`
+(project ID `502e4b01-fa44-40d3-9608-818cdf16037b`), and a new Android signing
+keystore was generated in the cloud.
 
-The v1.7.0 code is fully ready (compiles, no new type errors). It can be
-re-submitted any time after **May 1, 2026** with the same command:
+### ⚠️ Important — fresh install required
+Because the keystore changed, this APK is signed with a **different key** than
+the previous v1.6.0 build. End users must **uninstall the old app first**
+before installing v1.7.1, otherwise Android will block the install with a
+"signature mismatch" error.
 
+### Build IDs (both v1.7.1, both submitted)
+- **Primary**: `81e08624-f7c8-40ee-9ba3-d8821110fdb9`
+  https://expo.dev/accounts/academy123456/projects/sea-chat-mobile/builds/81e08624-f7c8-40ee-9ba3-d8821110fdb9
+- Duplicate (can be cancelled in dashboard): `9a341ad7-2ea8-4644-9730-e34d12eaeaa3`
+  https://expo.dev/accounts/academy123456/projects/sea-chat-mobile/builds/9a341ad7-2ea8-4644-9730-e34d12eaeaa3
+
+Open either link to watch progress and download the APK once finished
+(typical wait on free tier: 15–45 min in queue + ~10 min build).
+
+## v1.7.1 changes shipped
+1. **Bigger PDFs allowed**: server body limit raised 50 MB → 250 MB.
+2. **Much faster uploads**: chunk size 2 MB → 8 MB, parallel chunks 5 → 8,
+   simple-upload threshold 10 MB → 50 MB.
+3. **Removed Save** option from chat menu (and bookmark icons in bubbles).
+4. **One-tap clickable links** in chat.
+5. **Faster image uploads** (lower default ImagePicker quality).
+6. **Text + image in same message** (caption support).
+7. **Reply-to-message** with quoted preview banner & jump-to-original.
+
+## Re-build command (for future updates)
 ```bash
 cd artifacts/sea-chat-mobile && \
+  EXPO_TOKEN='<academy123456_token>' \
   EAS_NO_VCS=1 EAS_SKIP_AUTO_FINGERPRINT=1 EAS_BUILD_NO_EXPO_GO_WARNING=true \
   npx eas-cli build --platform android --profile production --non-interactive --no-wait
 ```
-
-Alternative: upgrade the Expo account plan to build now.
-
-## Previous build (v1.6.0)
-Build ID `f458d7ba-c146-43ac-bc0a-2030e846ad5d` — submitted earlier in session,
-includes edit/delete msgs, multi-image, admin login, copy, clickable links in admin.
-
-## v1.7.1 changes (ready to ship)
-1. **Bigger PDFs allowed**: server body limit raised from 50 MB → **250 MB**,
-   so students/teachers can send large notes & books.
-2. **Much faster uploads**:
-   - Chunk size 2 MB → **8 MB** (a 100 MB PDF goes from 50 round-trips to 13).
-   - Parallel chunks 5 → **8**.
-   - Simple-upload threshold 10 MB → **50 MB** (uses native streaming for big files).
-3. App version bumped to **1.7.1**.
-
-## v1.7.0 changes (already in code)
-1. Removed **Save** option from chat menu (and bookmark icons in bubbles).
-2. **One-tap clickable links** in chat (LinkifiedText component).
-3. **Faster image uploads**: ImagePicker quality lowered 0.6 → 0.4.
-4. **Text + image in same message**: single image with caption now uses
-   the bundled "images" payload (renders caption + image together).
-5. **Reply-to-message**: long-press → Reply, banner above input shows
-   the quoted message, tap on a reply quote scrolls to the original.
-6. App version bumped to **1.7.0** in `app.json`.
