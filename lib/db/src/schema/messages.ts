@@ -1,4 +1,4 @@
-import { boolean, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, jsonb, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -13,6 +13,12 @@ export const messagesTable = pgTable("messages", {
   timestamp: timestamp("timestamp").defaultNow().notNull(),
   editedAt: timestamp("edited_at"),
   deletedAt: timestamp("deleted_at"),
+  replyTo: jsonb("reply_to").$type<{
+    id: string;
+    snippet: string;
+    type: string;
+    sender: string;
+  } | null>(),
 });
 
 export const insertMessageSchema = createInsertSchema(messagesTable).omit({ id: true, timestamp: true });

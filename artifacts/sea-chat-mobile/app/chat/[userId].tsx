@@ -924,6 +924,8 @@ export default function ChatScreen() {
           fileName: val.fileName ?? null,
           isSeen: val.isSeen ?? false,
           timestamp: val.timestamp as string,
+          edited: val.edited ?? false,
+          replyTo: val.replyTo ?? null,
         }))
         .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
         .reverse();

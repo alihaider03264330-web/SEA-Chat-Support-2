@@ -117,11 +117,25 @@ router.get("/", async (req, res) => {
 
 router.post("/", async (req, res) => {
   try {
-    const { sender, receiver, message, type, fileName } = req.body;
+    const { sender, receiver, message, type, fileName, replyTo } = req.body;
     if (!sender || !receiver || !message || !type) {
       return res.status(400).json({ error: "All fields required" });
     }
     const finalMessage = type === "text" ? maskSensitiveData(message) : message;
+
+    // Sanitize replyTo payload — only accept the small preview shape, never trust extra fields
+    let safeReplyTo: { id: string; snippet: string; type: string; sender: string } | null = null;
+    if (replyTo && typeof replyTo === "object") {
+      const { id, snippet, type: rType, sender: rSender } = replyTo as Record<string, unknown>;
+      if (id && snippet && rType && rSender) {
+        safeReplyTo = {
+          id: String(id),
+          snippet: String(snippet).slice(0, 200),
+          type: String(rType),
+          sender: String(rSender),
+        };
+      }
+    }
 
     const inserted = await db
       .insert(messagesTable)
@@ -132,6 +146,7 @@ router.post("/", async (req, res) => {
         type,
         fileName: fileName || null,
         isSeen: false,
+        replyTo: safeReplyTo,
       })
       .returning();
     const newMsg = inserted[0];
