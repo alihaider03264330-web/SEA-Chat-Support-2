@@ -30,6 +30,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { Swipeable } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { onValue, push, ref, remove, update } from "firebase/database";
 import { io as socketIO } from "socket.io-client";
@@ -333,6 +334,34 @@ async function downloadAndSave(
     console.error("Download error:", err);
     Alert.alert("Download Failed", err instanceof Error ? err.message : "Could not download the file. Please try again.");
   }
+}
+
+function SwipeToReply({ children, onReply }: { children: React.ReactNode; onReply: () => void }) {
+  const ref = useRef<Swipeable>(null);
+  return (
+    <Swipeable
+      ref={ref}
+      friction={2}
+      leftThreshold={48}
+      overshootLeft={false}
+      renderLeftActions={(progress) => (
+        <View style={{ width: 60, justifyContent: "center", alignItems: "center" }}>
+          <View style={{ backgroundColor: SEA.accent, width: 36, height: 36, borderRadius: 18, justifyContent: "center", alignItems: "center" }}>
+            <Feather name="corner-up-left" size={18} color={SEA.white} />
+          </View>
+        </View>
+      )}
+      onSwipeableWillOpen={(direction) => {
+        if (direction === "left") {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+          onReply();
+          requestAnimationFrame(() => ref.current?.close());
+        }
+      }}
+    >
+      {children}
+    </Swipeable>
+  );
 }
 
 const MessageBubble = React.memo(function MessageBubble({
@@ -1666,15 +1695,17 @@ export default function ChatScreen() {
         <View style={styles.dateSepLine} />
       </View>
     ) : (
-      <MessageBubble
-        msg={item.msg}
-        isMine={isMine(item.msg)}
-        apiBase={apiBase}
-        onLongPress={() => setActionMsg(item.msg)}
-        onReplyPress={scrollToMessage}
-      />
+      <SwipeToReply onReply={() => startReply(item.msg)}>
+        <MessageBubble
+          msg={item.msg}
+          isMine={isMine(item.msg)}
+          apiBase={apiBase}
+          onLongPress={() => setActionMsg(item.msg)}
+          onReplyPress={scrollToMessage}
+        />
+      </SwipeToReply>
     ),
-  [isMine, apiBase, scrollToMessage]);
+  [isMine, apiBase, scrollToMessage, startReply]);
 
   useEffect(() => { listItemsRef.current = listItems; }, [listItems]);
 

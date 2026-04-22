@@ -2,16 +2,16 @@
   "expo": {
     "name": "sea.chatsupport",
     "slug": "sea-chat-mobile",
-    "version": "1.7.1",
+    "version": "1.7.2",
     "orientation": "portrait",
-    "icon": "./assets/images/logo.jpg",
+    "icon": "./assets/images/icon.png",
     "scheme": "sea-chat-mobile",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/images/logo.jpg",
+      "image": "./assets/images/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#FFFFFF"
+      "backgroundColor": "#1B3A6F"
     },
     "ios": {
       "supportsTablet": false,
@@ -19,8 +19,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/images/logo.jpg",
-        "backgroundColor": "#FFFFFF"
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "backgroundColor": "#1B3A6F"
       },
       "package": "com.sea.chatsupport",
       "googleServicesFile": "./google-services.json",
@@ -42,7 +42,7 @@
       ]
     },
     "web": {
-      "favicon": "./assets/images/logo.jpg"
+      "favicon": "./assets/images/icon.png"
     },
     "plugins": [
       [
@@ -58,8 +58,8 @@
       [
         "expo-notifications",
         {
-          "icon": "./assets/images/logo.jpg",
-          "color": "#1A237E",
+          "icon": "./assets/images/icon.png",
+          "color": "#F39C1F",
           "sounds": [],
           "mode": "production"
         }
