@@ -45,6 +45,11 @@ import {
   CHUNK_SIZE,
   type UploadProgress,
 } from "@/lib/uploadQueue";
+import {
+  showUploadNotification,
+  clearUploadNotification,
+  showUploadCompleteNotification,
+} from "@/lib/uploadNotification";
 
 import SEA from "@/constants/colors";
 import { getChatId, rtdb } from "@/lib/firebase";
@@ -1141,11 +1146,10 @@ export default function ChatScreen() {
     isProcessingQueueRef.current = false;
   }, [user, userId]);
 
-  // Clear any stale queued uploads on mount — the queue is no longer used for
-  // direct sends, so leftover items from old sessions must not re-fire.
-  useEffect(() => {
-    clearUploadQueue().catch(() => {});
-  }, []);
+  // NOTE: We deliberately do NOT clear the upload queue on mount.
+  // Items that failed mid-upload (e.g. app killed during a chunked PDF send) need
+  // to remain in the queue so processGlobalUploadQueue (in AuthContext) can resume
+  // them from the last successful chunk on app re-foreground.
 
   const currentMessagesRef = useRef<Message[]>([]);
   useEffect(() => {
@@ -1365,14 +1369,14 @@ export default function ChatScreen() {
     const chatId = getChatId(String(user.id), String(userId));
     const timestamp = new Date().toISOString();
     const domain = process.env.EXPO_PUBLIC_DOMAIN!;
-    // 50 MB threshold — FileSystem.uploadAsync streams natively without base64,
-    // so for big PDFs (notes/books) it's the fastest path. Below 50 MB, plain XHR
-    // multipart gives accurate live progress.
-    // Use the native streaming uploader for almost all files (lowered from 50 MB
-    // to 2 MB). FileSystem.uploadAsync streams the file directly with no base64
-    // overhead, no JS-side buffering, and no memory blow-up — much faster for
-    // big PDFs/books and works reliably even at hundreds of MB.
+    // Files >= this size go through the chunked + resumable + persistent-queue path,
+    // so they survive app backgrounding / screen lock / network blips. Smaller files
+    // use a simple XHR multipart for fast first-byte response and accurate progress.
     const SIMPLE_UPLOAD_THRESHOLD = 2 * 1024 * 1024;
+
+    // Stable upload id used by the resumable chunk endpoint AND the persistent queue
+    const uploadId = `up_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    const queuedAtRef = { current: false };
 
     try {
       // Check file size to decide upload strategy
@@ -1394,35 +1398,53 @@ export default function ChatScreen() {
           (progress) => setUploadProgress(progress), uploadXhrRef
         );
       } else {
-        // Large file: native FileSystem.uploadAsync — streams the file without
-        // loading it into memory or encoding as base64 JSON, so it works reliably
-        // for large PDFs and videos. Progress is simulated with a ticker.
-        let pct = 2;
-        const ticker = setInterval(() => {
-          // Increment slowly at first, then slower as it approaches 95%
-          const step = pct < 50 ? 2 : pct < 80 ? 1 : 0.5;
-          pct = Math.min(95, pct + step);
-          setUploadProgress({ loaded: pct, total: 100, percent: Math.round(pct) });
-        }, 1500);
+        // Large file path: chunked + resumable + persisted to queue.
+        // 1) Persist to AsyncStorage queue first — if the OS kills us mid-upload,
+        //    `processGlobalUploadQueue` (in AuthContext) will resume from the last
+        //    successful chunk on app re-foreground.
+        await enqueueUpload({
+          id: uploadId,
+          uri,
+          fileName: name,
+          mimeType,
+          fileType,
+          senderId: String(user.id),
+          receiverId: String(userId),
+          chatId,
+          rtdbKey: null,
+          timestamp,
+          uploadedChunks: 0,
+          totalChunks: Math.ceil(fileSize / CHUNK_SIZE),
+        });
+        queuedAtRef.current = true;
 
-        try {
-          const result = await FileSystem.uploadAsync(uploadUrl, uri, {
-            httpMethod: "POST",
-            uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-            fieldName: "file",
-            mimeType,
-            parameters: { type: fileType },
-            headers: { Authorization: `Bearer ${token ?? ""}` },
-          });
+        const abortCtrl = new AbortController();
+        abortControllerRef.current = abortCtrl;
 
-          if (result.status < 200 || result.status >= 300) {
-            throw new Error(`Upload failed: HTTP ${result.status}`);
-          }
+        // Show sticky progress notification so the user sees the upload is alive
+        // even if they switch apps or lock their screen.
+        showUploadNotification(uploadId, name, 1).catch(() => {});
 
-          json = JSON.parse(result.body) as { url: string; fileName: string };
-        } finally {
-          clearInterval(ticker);
-        }
+        json = await uploadInChunks(
+          domain,
+          uploadId,
+          uri,
+          name,
+          fileType,
+          token ?? "",
+          (progress) => {
+            setUploadProgress(progress);
+            // Persist chunk progress so we can resume from the right chunk on relaunch
+            const totalChunks = Math.ceil(fileSize / CHUNK_SIZE);
+            const doneChunks = Math.floor(progress.percent / 100 * totalChunks);
+            updateUploadChunks(uploadId, doneChunks, totalChunks).catch(() => {});
+            showUploadNotification(uploadId, name, progress.percent).catch(() => {});
+          },
+          abortCtrl.signal,
+          0
+        );
+
+        abortControllerRef.current = null;
       }
 
       // If user cancelled while upload was in flight, don't send the message
@@ -1464,16 +1486,36 @@ export default function ChatScreen() {
           update(ref(rtdb, `/chats/${chatId}/messages/${newMsgRef.key}`), { dbId: apiMsg.id }).catch(() => {});
         }
       }).catch(() => {});
+
+      // Upload + send succeeded — clean up queue + notification
+      if (queuedAtRef.current) {
+        await dequeueUpload(uploadId).catch(() => {});
+        clearUploadNotification(uploadId).catch(() => {});
+        showUploadCompleteNotification(uploadId, name).catch(() => {});
+      }
     } catch (err) {
       abortControllerRef.current = null;
       uploadXhrRef.current?.abort();
       uploadXhrRef.current = null;
       const errMsg = err instanceof Error ? err.message : "";
       const isCancelled = errMsg.includes("cancelled") || errMsg.includes("aborted");
+
+      if (queuedAtRef.current) {
+        // Failure: leave the item in the queue so processGlobalUploadQueue can resume
+        // it from the last good chunk when the app comes back to the foreground.
+        // On explicit cancel, remove it.
+        if (isCancelled) {
+          await dequeueUpload(uploadId).catch(() => {});
+          clearUploadNotification(uploadId).catch(() => {});
+        }
+        // Network error: keep queued, just clear the in-app notification
+        // (processGlobalUploadQueue will re-show it).
+      }
+
       if (!isCancelled) {
         Alert.alert(
-          "Upload Failed",
-          "The file could not be sent. Please check your connection and try again.",
+          "Upload Paused",
+          "The upload was interrupted. It will resume automatically when the app reopens or your connection returns.",
           [{ text: "OK" }]
         );
       }
