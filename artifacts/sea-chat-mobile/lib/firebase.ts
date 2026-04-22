@@ -1,6 +1,7 @@
 import { initializeApp, getApps } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { getDatabase } from "firebase/database";
+import { getStorage } from "firebase/storage";
 
 const firebaseConfig = {
   apiKey: "AIzaSyDbzkUngJp-C6CAVY-8aSIKW-SqV0ASOKk",
@@ -16,6 +17,7 @@ const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0
 
 export const firebaseAuth = getAuth(app);
 export const rtdb = getDatabase(app);
+export const firebaseStorage = getStorage(app);
 
 export function getChatId(id1: string, id2: string): string {
   const a = Number(id1);

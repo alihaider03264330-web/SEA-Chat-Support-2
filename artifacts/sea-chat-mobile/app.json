@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "sea.chatsupport",
+    "name": "SEA CHAT APP",
     "slug": "sea-chat-mobile",
-    "version": "1.7.3",
+    "version": "1.8.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "sea-chat-mobile",
@@ -20,7 +20,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#FFFFFF00"
+        "backgroundColor": "#FFFFFF"
       },
       "package": "com.sea.chatsupport",
       "googleServicesFile": "./google-services.json",

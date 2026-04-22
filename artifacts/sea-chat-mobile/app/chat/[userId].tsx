@@ -50,6 +50,7 @@ import {
   clearUploadNotification,
   showUploadCompleteNotification,
 } from "@/lib/uploadNotification";
+import { uploadToFirebaseStorage } from "@/lib/firebaseStorageUpload";
 
 import SEA from "@/constants/colors";
 import { getChatId, rtdb } from "@/lib/firebase";
@@ -1398,10 +1399,12 @@ export default function ChatScreen() {
           (progress) => setUploadProgress(progress), uploadXhrRef
         );
       } else {
-        // Large file path: chunked + resumable + persisted to queue.
-        // 1) Persist to AsyncStorage queue first — if the OS kills us mid-upload,
-        //    `processGlobalUploadQueue` (in AuthContext) will resume from the last
-        //    successful chunk on app re-foreground.
+        // Large file path: upload directly to Firebase Storage (no Replit proxy
+        // hops, no body-size limits, native resumable uploads). On any failure
+        // we fall back to the chunked-to-API path which also supports resume.
+        //
+        // Persist to AsyncStorage queue first — if the OS kills us mid-upload,
+        // processGlobalUploadQueue (in AuthContext) will retry on re-foreground.
         await enqueueUpload({
           id: uploadId,
           uri,
@@ -1425,24 +1428,45 @@ export default function ChatScreen() {
         // even if they switch apps or lock their screen.
         showUploadNotification(uploadId, name, 1).catch(() => {});
 
-        json = await uploadInChunks(
-          domain,
-          uploadId,
-          uri,
-          name,
-          fileType,
-          token ?? "",
-          (progress) => {
-            setUploadProgress(progress);
-            // Persist chunk progress so we can resume from the right chunk on relaunch
-            const totalChunks = Math.ceil(fileSize / CHUNK_SIZE);
-            const doneChunks = Math.floor(progress.percent / 100 * totalChunks);
-            updateUploadChunks(uploadId, doneChunks, totalChunks).catch(() => {});
-            showUploadNotification(uploadId, name, progress.percent).catch(() => {});
-          },
-          abortCtrl.signal,
-          0
-        );
+        const onProg = (progress: UploadProgress) => {
+          setUploadProgress(progress);
+          showUploadNotification(uploadId, name, progress.percent).catch(() => {});
+        };
+
+        try {
+          // Primary path: Firebase Storage resumable upload
+          const fb = await uploadToFirebaseStorage(
+            uri,
+            uploadId,
+            name,
+            fileType,
+            mimeType,
+            onProg,
+            abortCtrl.signal
+          );
+          json = { url: fb.url, fileName: fb.fileName };
+        } catch (fbErr) {
+          const fbMsg = fbErr instanceof Error ? fbErr.message : "";
+          if (fbMsg.includes("cancelled")) throw fbErr;
+
+          // Fallback: chunked-to-API uploader (also resumable)
+          json = await uploadInChunks(
+            domain,
+            uploadId,
+            uri,
+            name,
+            fileType,
+            token ?? "",
+            (progress) => {
+              onProg(progress);
+              const totalChunks = Math.ceil(fileSize / CHUNK_SIZE);
+              const doneChunks = Math.floor((progress.percent / 100) * totalChunks);
+              updateUploadChunks(uploadId, doneChunks, totalChunks).catch(() => {});
+            },
+            abortCtrl.signal,
+            0
+          );
+        }
 
         abortControllerRef.current = null;
       }
