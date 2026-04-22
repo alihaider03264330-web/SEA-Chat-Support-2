@@ -369,12 +369,16 @@ const MessageBubble = React.memo(function MessageBubble({
   isMine,
   onLongPress,
   onReplyPress,
+  myId,
+  otherName,
 }: {
   msg: Message;
   isMine: boolean;
   apiBase: string;
   onLongPress?: () => void;
   onReplyPress?: (replyId: string) => void;
+  myId: string;
+  otherName: string;
 }) {
   const [playing, setPlaying] = useState(false);
   const [loadingVoice, setLoadingVoice] = useState(false);
@@ -555,7 +559,7 @@ const MessageBubble = React.memo(function MessageBubble({
           color: isMine ? "rgba(255,255,255,0.9)" : SEA.navyMid,
         }}
       >
-        {msg.replyTo.sender === msg.sender ? "You" : "Reply"}
+        {msg.replyTo.sender === myId ? "You" : (otherName || "Reply")}
       </Text>
       <Text
         numberOfLines={2}
@@ -1362,7 +1366,11 @@ export default function ChatScreen() {
     // 50 MB threshold — FileSystem.uploadAsync streams natively without base64,
     // so for big PDFs (notes/books) it's the fastest path. Below 50 MB, plain XHR
     // multipart gives accurate live progress.
-    const SIMPLE_UPLOAD_THRESHOLD = 50 * 1024 * 1024;
+    // Use the native streaming uploader for almost all files (lowered from 50 MB
+    // to 2 MB). FileSystem.uploadAsync streams the file directly with no base64
+    // overhead, no JS-side buffering, and no memory blow-up — much faster for
+    // big PDFs/books and works reliably even at hundreds of MB.
+    const SIMPLE_UPLOAD_THRESHOLD = 2 * 1024 * 1024;
 
     try {
       // Check file size to decide upload strategy
@@ -1702,10 +1710,12 @@ export default function ChatScreen() {
           apiBase={apiBase}
           onLongPress={() => setActionMsg(item.msg)}
           onReplyPress={scrollToMessage}
+          myId={String(user?.id ?? "")}
+          otherName={userName ?? ""}
         />
       </SwipeToReply>
     ),
-  [isMine, apiBase, scrollToMessage, startReply]);
+  [isMine, apiBase, scrollToMessage, startReply, user?.id, userName]);
 
   useEffect(() => { listItemsRef.current = listItems; }, [listItems]);
 

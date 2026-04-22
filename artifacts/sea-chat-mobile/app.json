@@ -2,7 +2,7 @@
   "expo": {
     "name": "sea.chatsupport",
     "slug": "sea-chat-mobile",
-    "version": "1.7.2",
+    "version": "1.7.3",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "sea-chat-mobile",
@@ -11,7 +11,7 @@
     "splash": {
       "image": "./assets/images/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#1B3A6F"
+      "backgroundColor": "#0A1F4D"
     },
     "ios": {
       "supportsTablet": false,
@@ -20,7 +20,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#1B3A6F"
+        "backgroundColor": "#FFFFFF00"
       },
       "package": "com.sea.chatsupport",
       "googleServicesFile": "./google-services.json",
