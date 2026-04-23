@@ -21,7 +21,8 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
-  limits: { fileSize: 3 * 1024 * 1024 * 1024 },
+  // No fileSize limit — users can send PDFs / videos of any size.
+  // Multer streams to disk, so memory usage stays flat regardless of size.
   fileFilter: (_req, file, cb) => {
     const allowed = [
       ".jpg", ".jpeg", ".png", ".gif", ".webp",
