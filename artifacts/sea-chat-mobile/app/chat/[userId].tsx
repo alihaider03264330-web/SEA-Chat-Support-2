@@ -1434,22 +1434,12 @@ export default function ChatScreen() {
         };
 
         try {
-          // Primary path: Firebase Storage resumable upload
-          const fb = await uploadToFirebaseStorage(
-            uri,
-            uploadId,
-            name,
-            fileType,
-            mimeType,
-            onProg,
-            abortCtrl.signal
-          );
-          json = { url: fb.url, fileName: fb.fileName };
-        } catch (fbErr) {
-          const fbMsg = fbErr instanceof Error ? fbErr.message : "";
-          if (fbMsg.includes("cancelled")) throw fbErr;
-
-          // Fallback: chunked-to-API uploader (also resumable)
+          // Primary path: chunked-to-API uploader.
+          // Each chunk is a single short-lived XHR (typically <1 s on 4G), so an
+          // app-suspend or network blip kills at most one chunk — the per-chunk
+          // retry + server-side resume picks up exactly where we left off when
+          // the JS thread wakes up. Far more pause-tolerant than a single long
+          // Firebase resumable session that pauses the moment JS suspends.
           json = await uploadInChunks(
             domain,
             uploadId,
@@ -1466,6 +1456,22 @@ export default function ChatScreen() {
             abortCtrl.signal,
             0
           );
+        } catch (chunkErr) {
+          const cmsg = chunkErr instanceof Error ? chunkErr.message : "";
+          if (cmsg.includes("cancelled")) throw chunkErr;
+
+          // Fallback: Firebase Storage resumable upload (works only while app
+          // stays in foreground, but useful if our API server is unreachable).
+          const fb = await uploadToFirebaseStorage(
+            uri,
+            uploadId,
+            name,
+            fileType,
+            mimeType,
+            onProg,
+            abortCtrl.signal
+          );
+          json = { url: fb.url, fileName: fb.fileName };
         }
 
         abortControllerRef.current = null;
@@ -1536,13 +1542,13 @@ export default function ChatScreen() {
         // (processGlobalUploadQueue will re-show it).
       }
 
-      if (!isCancelled) {
-        Alert.alert(
-          "Upload Paused",
-          "The upload was interrupted. It will resume automatically when the app reopens or your connection returns.",
-          [{ text: "OK" }]
-        );
-      }
+      // Do NOT show a blocking modal on transient network/pause errors — the file
+      // is still in the persistent queue and will be retried automatically by:
+      //   1. The 15-second in-foreground retry loop in AuthContext
+      //   2. The AppState 'active' handler when the app comes back to foreground
+      //   3. The expo-background-fetch task when the OS wakes us
+      // Showing an alert here interrupts the auto-resume and confuses the user.
+      // The sticky upload notification stays visible so the user knows it's pending.
     } finally {
       setSending(false);
       setSendingType(null);

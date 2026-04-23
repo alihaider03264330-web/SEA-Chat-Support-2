@@ -104,15 +104,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!token || !user) return;
 
-    processGlobalUploadQueue(token, String(user.id), API_BASE).catch(() => {});
+    const uid = String(user.id);
+    const tick = () => processGlobalUploadQueue(token, uid, API_BASE).catch(() => {});
 
+    // Run immediately on mount
+    tick();
+
+    // Run again every 15 s while in foreground — picks up paused / failed uploads
+    // within 15 s of network/connectivity returning, with no user interaction.
+    const interval = setInterval(tick, 15_000);
+
+    // Run on every foreground transition so we kick the queue the instant the
+    // app is brought back, before the next interval tick.
     const sub = AppState.addEventListener("change", (nextState: AppStateStatus) => {
-      if (nextState === "active") {
-        processGlobalUploadQueue(token, String(user.id), API_BASE).catch(() => {});
-      }
+      if (nextState === "active") tick();
     });
 
-    return () => sub.remove();
+    return () => {
+      clearInterval(interval);
+      sub.remove();
+    };
   }, [token, user]);
 
   const login = useCallback(async (username: string, password: string) => {
