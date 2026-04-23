@@ -51,6 +51,7 @@ import {
   showUploadCompleteNotification,
 } from "@/lib/uploadNotification";
 import { uploadToFirebaseStorage } from "@/lib/firebaseStorageUpload";
+import { uploadFileNative } from "@/lib/nativeUpload";
 
 import SEA from "@/constants/colors";
 import { getChatId, rtdb } from "@/lib/firebase";
@@ -1393,7 +1394,7 @@ export default function ChatScreen() {
       const uploadUrl = `https://${domain}/api/media/upload`;
 
       if (useSimple) {
-        // Fast path: XHR multipart for small files — real-time progress events
+        // Fast path for tiny files: XHR multipart for instant progress events
         json = await uploadWithProgress(
           uploadUrl, uri, name, mimeType, fileType, token ?? "",
           (progress) => setUploadProgress(progress), uploadXhrRef
@@ -1434,44 +1435,62 @@ export default function ChatScreen() {
         };
 
         try {
-          // Primary path: chunked-to-API uploader.
-          // Each chunk is a single short-lived XHR (typically <1 s on 4G), so an
-          // app-suspend or network blip kills at most one chunk — the per-chunk
-          // retry + server-side resume picks up exactly where we left off when
-          // the JS thread wakes up. Far more pause-tolerant than a single long
-          // Firebase resumable session that pauses the moment JS suspends.
-          json = await uploadInChunks(
+          // PRIMARY PATH: native streaming multipart upload via expo-file-system.
+          //
+          // Why this is the only sane choice for mobile file uploads:
+          // - File is streamed from disk to socket by NATIVE code. JS heap usage
+          //   stays at ~0 MB regardless of file size (we used to OOM at ~250 MB
+          //   with the base64+JSON chunked approach, which is why uploads were
+          //   sticking at 1%).
+          // - Native HTTP keeps the socket open during brief JS pauses.
+          // - Real-time progress callbacks at ~100 ms intervals, calculated from
+          //   actual bytes-on-the-wire (not estimated from chunk completion).
+          // - Single multipart POST → no chunk-assembly server overhead.
+          json = await uploadFileNative(
             domain,
-            uploadId,
             uri,
-            name,
-            fileType,
-            token ?? "",
-            (progress) => {
-              onProg(progress);
-              const totalChunks = Math.ceil(fileSize / CHUNK_SIZE);
-              const doneChunks = Math.floor((progress.percent / 100) * totalChunks);
-              updateUploadChunks(uploadId, doneChunks, totalChunks).catch(() => {});
-            },
-            abortCtrl.signal,
-            0
-          );
-        } catch (chunkErr) {
-          const cmsg = chunkErr instanceof Error ? chunkErr.message : "";
-          if (cmsg.includes("cancelled")) throw chunkErr;
-
-          // Fallback: Firebase Storage resumable upload (works only while app
-          // stays in foreground, but useful if our API server is unreachable).
-          const fb = await uploadToFirebaseStorage(
-            uri,
-            uploadId,
             name,
             fileType,
             mimeType,
+            token ?? "",
             onProg,
             abortCtrl.signal
           );
-          json = { url: fb.url, fileName: fb.fileName };
+        } catch (nativeErr) {
+          const nmsg = nativeErr instanceof Error ? nativeErr.message : "";
+          if (nmsg.includes("cancelled")) throw nativeErr;
+
+          // FALLBACK 1: chunked-to-API. Used if the native upload errored mid-way
+          // (e.g. genuine connection loss) — the chunked path supports byte-level
+          // resume so a retry doesn't restart from zero. Note: with a 2 MB chunk
+          // size and only 3-way parallelism, JS heap pressure stays under 15 MB.
+          try {
+            json = await uploadInChunks(
+              domain,
+              uploadId,
+              uri,
+              name,
+              fileType,
+              token ?? "",
+              (progress) => {
+                onProg(progress);
+                const totalChunks = Math.ceil(fileSize / CHUNK_SIZE);
+                const doneChunks = Math.floor((progress.percent / 100) * totalChunks);
+                updateUploadChunks(uploadId, doneChunks, totalChunks).catch(() => {});
+              },
+              abortCtrl.signal,
+              0
+            );
+          } catch (chunkErr) {
+            const cmsg = chunkErr instanceof Error ? chunkErr.message : "";
+            if (cmsg.includes("cancelled")) throw chunkErr;
+
+            // FALLBACK 2: Firebase Storage (works only if our API server is down).
+            const fb = await uploadToFirebaseStorage(
+              uri, uploadId, name, fileType, mimeType, onProg, abortCtrl.signal
+            );
+            json = { url: fb.url, fileName: fb.fileName };
+          }
         }
 
         abortControllerRef.current = null;

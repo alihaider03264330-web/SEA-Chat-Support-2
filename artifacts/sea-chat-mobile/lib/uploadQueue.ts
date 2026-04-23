@@ -26,10 +26,11 @@ export interface PendingUpload {
 
 const QUEUE_KEY = "sea_upload_queue_v2";
 const MAX_RETRIES = 3;
-// 16 MB per chunk — base64-encoded → ~21.5 MB per request, within 250 MB body limit.
-// Larger chunks = far fewer round-trips = much faster upload on good connections
-// (a 100 MB PDF now uploads in just 7 chunks instead of 50).
-export const CHUNK_SIZE = 16 * 1024 * 1024;
+// 2 MB per chunk — base64 → ~2.7 MB body. Small enough that reading + holding
+// in JS memory doesn't OOM the engine. The 16 MB chunks we used before created
+// huge base64 strings (16 MB × 12 parallel = ~250 MB JS heap) which crashed
+// uploads at 1% on real Android phones.
+export const CHUNK_SIZE = 2 * 1024 * 1024;
 
 export async function enqueueUpload(
   item: Omit<PendingUpload, "retries">
@@ -292,8 +293,9 @@ export async function uploadInChunks(
   let uploadedCount = alreadyDoneCount;
   let lastResult: { done: boolean; url?: string; fileName?: string } | null = null;
 
-  // Upload in parallel batches of 8 for speed, with per-chunk retry for reliability
-  const PARALLEL = 12;
+  // 3-way parallelism keeps total in-flight memory below ~10 MB while still
+  // saturating typical mobile bandwidth. 12-way caused OOMs on real devices.
+  const PARALLEL = 3;
 
   for (let batchStart = 0; batchStart < pendingChunks.length; batchStart += PARALLEL) {
     // Check for cancel only between batches (not mid-batch) for clean cancellation
