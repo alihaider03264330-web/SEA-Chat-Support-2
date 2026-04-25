@@ -29,6 +29,19 @@
       "env": {
         "EXPO_PUBLIC_DOMAIN": "sea-chat-support--haidermali430.replit.app"
       }
+    },
+    "production-aab": {
+      "distribution": "store",
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "cache": {
+        "disabled": false,
+        "paths": ["~/.npm"]
+      },
+      "env": {
+        "EXPO_PUBLIC_DOMAIN": "sea-chat-support--haidermali430.replit.app"
+      }
     }
   },
   "submit": {
