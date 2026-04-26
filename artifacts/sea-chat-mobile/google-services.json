@@ -1,6 +1,7 @@
 {
   "project_info": {
     "project_number": "1071664718745",
+    "firebase_url": "https://sea-chat-support-default-rtdb.firebaseio.com",
     "project_id": "sea-chat-support",
     "storage_bucket": "sea-chat-support.firebasestorage.app"
   },
