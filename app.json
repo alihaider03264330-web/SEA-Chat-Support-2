@@ -11,7 +11,9 @@
       "resizeMode": "contain",
       "backgroundColor": "#ffffff"
     },
-    "assetBundlePatterns": ["**/*"],
+    "assetBundlePatterns": [
+      "**/*"
+    ],
     "ios": {
       "supportsTablet": true
     },
@@ -27,7 +29,7 @@
     },
     "extra": {
       "eas": {
-        "projectId": "e8c823ea-f7b2-4f31-bd98-b2a055e14c6b"
+        "projectId": "e0c823ea-f7b2-4f31-bd98-b2a055e14c6b"
       }
     }
   }
