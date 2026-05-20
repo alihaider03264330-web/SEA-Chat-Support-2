@@ -18,7 +18,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { onValue, ref } from "firebase/database";
-import { collection, getDocs } from "firebase/firestore";
+import { collection, getDocs } from "firebase/firestore/lite";
 
 import SEA from "@/constants/colors";
 import { firestore, rtdb } from "@/lib/firebase";
