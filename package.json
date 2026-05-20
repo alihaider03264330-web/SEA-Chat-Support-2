@@ -10,6 +10,7 @@
     "build:apk": "bash build-apk.sh"
   },
   "private": true,
+  "packageManager": "pnpm@10.26.1",
   "devDependencies": {
     "typescript": "~5.9.2",
     "prettier": "^3.8.1"
