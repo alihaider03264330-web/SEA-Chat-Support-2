@@ -14,8 +14,14 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { signInWithEmailAndPassword } from "firebase/auth";
+import { doc, getDoc } from "firebase/firestore/lite";
 
-const API_BASE = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api`;
+import { firebaseAuth, firestore } from "@/lib/firebase";
+
+function toFirebaseEmail(username: string): string {
+  return `${username.toLowerCase().replace(/[^a-z0-9]/g, "")}@sea.chatsupport.app`;
+}
 
 export default function AdminLoginScreen() {
   const insets = useSafeAreaInsets();
@@ -33,18 +39,29 @@ export default function AdminLoginScreen() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch(`${API_BASE}/admin/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: username.trim(), password }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Invalid credentials");
-      await AsyncStorage.setItem("sea_admin_token", data.token);
-      await AsyncStorage.setItem("sea_admin_user", data.username);
+      const email = toFirebaseEmail(username.trim());
+      const credential = await signInWithEmailAndPassword(firebaseAuth, email, password);
+      const { uid } = credential.user;
+
+      const snap = await getDoc(doc(firestore, "users", uid));
+      const role = snap.exists() ? (snap.data().role as string) : "";
+
+      if (role !== "admin" && role !== "superadmin") {
+        await firebaseAuth.signOut();
+        throw new Error("Access denied. Admin account required.");
+      }
+
+      const idToken = await credential.user.getIdToken();
+      await AsyncStorage.setItem("sea_admin_token", idToken);
+      await AsyncStorage.setItem("sea_admin_user", username.trim());
       router.replace("/admin/dashboard");
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Login failed");
+      const code = (e as any)?.code ?? "";
+      if (code === "auth/user-not-found" || code === "auth/wrong-password" || code === "auth/invalid-credential") {
+        setError("Incorrect username or password.");
+      } else {
+        setError(e instanceof Error ? e.message : "Login failed");
+      }
     } finally {
       setLoading(false);
     }
