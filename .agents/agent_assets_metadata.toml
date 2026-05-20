@@ -12,3 +12,9 @@ id = "ZA5gWSlNk-VLMRgtbYBxF"
 uri = "file://artifacts/sea-chat-mobile/release/sea-chat-signing-bundle.tar.gz"
 type = "unspecified"
 title = "SEA Chat signing bundle (keystore .jks + credentials.txt)"
+
+[[outputs]]
+id = "YdrA4Jof69yjjqayugms2"
+uri = "file://sea-chat-backup.zip"
+type = "unspecified"
+title = "SEA Chat — Full Project Backup (14 MB)"
