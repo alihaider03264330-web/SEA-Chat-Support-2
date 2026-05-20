@@ -1,50 +1,16 @@
 {
   "cli": {
-    "version": ">= 14.0.0",
-    "appVersionSource": "local"
+    "version": ">= 18.4.0"
   },
   "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal"
+    },
     "preview": {
       "distribution": "internal",
-      "android": {
-        "buildType": "apk"
-      },
-      "cache": {
-        "disabled": false,
-        "paths": ["~/.npm"]
-      },
-      "env": {
-        "EXPO_PUBLIC_DOMAIN": "sea-chat-support--haidermali430.replit.app"
-      }
+      "frozenLockfile": false
     },
-    "production": {
-      "distribution": "internal",
-      "android": {
-        "buildType": "apk"
-      },
-      "cache": {
-        "disabled": false,
-        "paths": ["~/.npm"]
-      },
-      "env": {
-        "EXPO_PUBLIC_DOMAIN": "sea-chat-support--haidermali430.replit.app"
-      }
-    },
-    "production-aab": {
-      "distribution": "store",
-      "android": {
-        "buildType": "app-bundle"
-      },
-      "cache": {
-        "disabled": false,
-        "paths": ["~/.npm"]
-      },
-      "env": {
-        "EXPO_PUBLIC_DOMAIN": "sea-chat-support--haidermali430.replit.app"
-      }
-    }
-  },
-  "submit": {
     "production": {}
   }
 }

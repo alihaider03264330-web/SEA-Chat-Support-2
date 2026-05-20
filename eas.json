@@ -19,3 +19,19 @@
     "production": {}
   }
 }
+{
+  "cli": {
+    "version": ">= 18.4.0"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal"
+    },
+    "preview": {
+      "distribution": "internal",
+      "frozenLockfile": false
+    },
+    "production": {}
+  }
+}

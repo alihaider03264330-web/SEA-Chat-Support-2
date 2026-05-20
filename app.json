@@ -1,9 +1,34 @@
-
-      }
+{
+  "expo": {
+    "name": "SEA Chat Support",
+    "slug": "seachatsupport",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "assetBundlePatterns": ["**/*"],
+    "ios": {
+      "supportsTablet": true
     },
     "android": {
-      "package": "com.seachatsupport"
+      "package": "com.seachatsupport",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#ffffff"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "e8c823ea-f7b2-4f31-bd98-b2a055e14c6b"
+      }
     }
   }
 }
--- eas.json
