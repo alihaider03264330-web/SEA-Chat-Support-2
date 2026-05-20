@@ -18,9 +18,10 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { onValue, ref } from "firebase/database";
+import { collection, getDocs } from "firebase/firestore";
 
 import SEA from "@/constants/colors";
-import { rtdb } from "@/lib/firebase";
+import { firestore, rtdb } from "@/lib/firebase";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNotifications } from "@/contexts/NotificationContext";
 
@@ -127,7 +128,7 @@ const ContactItem = React.memo(function ContactItem({
 
 export default function ContactsScreen() {
   const insets = useSafeAreaInsets();
-  const { user, token, logout, apiBase } = useAuth();
+  const { user, logout } = useAuth();
   const { unreadCounts, clearUnread } = useNotifications();
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
@@ -138,17 +139,19 @@ export default function ContactsScreen() {
 
   const fetchContacts = useCallback(async () => {
     try {
-      const url = user?.username
-        ? `${apiBase}/users?forUser=${encodeURIComponent(user.username)}`
-        : `${apiBase}/users`;
-      const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` },
+      const snapshot = await getDocs(collection(firestore, "users"));
+      const all: Contact[] = [];
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data();
+        if (data.numericId !== user?.id) {
+          all.push({
+            id: data.numericId as number,
+            username: data.username as string,
+            displayName: data.displayName as string,
+          });
+        }
       });
-      if (!res.ok) throw new Error("Failed to load contacts");
-      const data = await res.json();
-      const list = Array.isArray(data) ? data : (data.users ?? []);
-      const others = (list as Contact[]).filter((u) => u.id !== user?.id);
-      setContacts(others);
+      setContacts(all);
       setError("");
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Error loading contacts");
@@ -156,17 +159,16 @@ export default function ContactsScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [apiBase, token, user?.id, user?.username]);
+  }, [user?.id]);
 
   useEffect(() => {
-    if (!token) {
+    if (!user) {
       router.replace("/");
       return;
     }
     fetchContacts();
-  }, [token]);
+  }, [user?.id]);
 
-  // Subscribe to Firebase presence for each contact
   useEffect(() => {
     if (contacts.length === 0) return;
     const unsubs: (() => void)[] = [];
@@ -311,7 +313,6 @@ export default function ContactsScreen() {
         )}
       </View>
 
-      {/* Kebab Menu Modal */}
       <Modal
         visible={menuVisible}
         transparent
@@ -448,7 +449,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: SEA.white,
   },
-  // Modal / Kebab menu styles
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.25)",
@@ -480,12 +480,6 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     borderBottomLeftRadius: 14,
     borderBottomRightRadius: 14,
-  },
-  menuItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 18,
-    paddingVertical: 16,
   },
   menuItemContent: { flex: 1 },
   menuIcon: { marginRight: 14 },

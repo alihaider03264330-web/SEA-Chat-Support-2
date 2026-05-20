@@ -4,11 +4,12 @@ import {
   signInWithEmailAndPassword,
   signOut,
 } from "firebase/auth";
+import { doc, getDoc, setDoc } from "firebase/firestore";
 import { onDisconnect, ref as rtdbRef, serverTimestamp, set } from "firebase/database";
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { AppState, AppStateStatus } from "react-native";
 
-import { firebaseAuth, rtdb } from "@/lib/firebase";
+import { firebaseAuth, firestore, rtdb, uidToNumericId } from "@/lib/firebase";
 import { processGlobalUploadQueue } from "@/lib/uploadQueue";
 
 const API_BASE = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api`;
@@ -22,6 +23,15 @@ export interface User {
   username: string;
   displayName: string;
   role: string;
+}
+
+interface FirestoreUserDoc {
+  uid: string;
+  numericId: number;
+  username: string;
+  displayName: string;
+  role: string;
+  createdAt: number;
 }
 
 interface AuthContextValue {
@@ -51,6 +61,26 @@ async function setPresenceOffline(userId: string) {
   } catch {}
 }
 
+async function ensureFirestoreProfile(uid: string, username: string, displayName: string, role = "student"): Promise<FirestoreUserDoc> {
+  const userDocRef = doc(firestore, "users", uid);
+  const snap = await getDoc(userDocRef);
+
+  if (snap.exists()) {
+    return snap.data() as FirestoreUserDoc;
+  }
+
+  const profile: FirestoreUserDoc = {
+    uid,
+    numericId: uidToNumericId(uid),
+    username,
+    displayName: displayName || username,
+    role,
+    createdAt: Date.now(),
+  };
+  await setDoc(userDocRef, profile);
+  return profile;
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -73,14 +103,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })();
   }, []);
 
-  // Presence management
   useEffect(() => {
     if (!user) return;
     const uid = String(user.id);
 
     setPresenceOnline(uid);
 
-    // Refresh presence every 30 s so lastSeen stays current
     presenceIntervalRef.current = setInterval(() => {
       setPresenceOnline(uid);
     }, 30_000);
@@ -107,15 +135,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const uid = String(user.id);
     const tick = () => processGlobalUploadQueue(token, uid, API_BASE).catch(() => {});
 
-    // Run immediately on mount
     tick();
 
-    // Run again every 15 s while in foreground — picks up paused / failed uploads
-    // within 15 s of network/connectivity returning, with no user interaction.
     const interval = setInterval(tick, 15_000);
 
-    // Run on every foreground transition so we kick the queue the instant the
-    // app is brought back, before the next interval tick.
     const sub = AppState.addEventListener("change", (nextState: AppStateStatus) => {
       if (nextState === "active") tick();
     });
@@ -129,30 +152,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(async (username: string, password: string) => {
     const email = toFirebaseEmail(username);
 
+    let credential;
     try {
-      await signInWithEmailAndPassword(firebaseAuth, email, password);
+      credential = await signInWithEmailAndPassword(firebaseAuth, email, password);
     } catch (fbErr: any) {
-      const isLegacyUser =
-        fbErr?.code === "auth/user-not-found" ||
-        fbErr?.code === "auth/invalid-credential" ||
-        fbErr?.code === "auth/invalid-email";
-      if (!isLegacyUser) {
+      const code = fbErr?.code ?? "";
+      if (
+        code === "auth/user-not-found" ||
+        code === "auth/invalid-credential" ||
+        code === "auth/wrong-password"
+      ) {
         throw new Error("Incorrect username or password.");
       }
+      throw new Error("Login failed. Please try again.");
     }
 
-    const res = await fetch(`${API_BASE}/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Login failed");
+    const { uid } = credential.user;
+    const idToken = await credential.user.getIdToken();
 
-    await AsyncStorage.setItem("sea_token", data.token);
-    await AsyncStorage.setItem("sea_user", JSON.stringify(data.user));
-    setToken(data.token);
-    setUser(data.user);
+    const profile = await ensureFirestoreProfile(uid, username, username);
+
+    const userData: User = {
+      id: profile.numericId,
+      username: profile.username,
+      displayName: profile.displayName,
+      role: profile.role,
+    };
+
+    await AsyncStorage.setItem("sea_token", idToken);
+    await AsyncStorage.setItem("sea_user", JSON.stringify(userData));
+    setToken(idToken);
+    setUser(userData);
   }, []);
 
   const register = useCallback(async (
@@ -162,29 +192,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   ) => {
     const email = toFirebaseEmail(username);
 
+    let credential;
     try {
-      await createUserWithEmailAndPassword(firebaseAuth, email, password);
+      credential = await createUserWithEmailAndPassword(firebaseAuth, email, password);
     } catch (fbErr: any) {
-      if (fbErr?.code === "auth/email-already-in-use") {
-      } else if (fbErr?.code === "auth/weak-password") {
-        throw new Error("Password must be at least 6 characters.");
-      } else {
-        console.warn("Firebase registration error:", fbErr?.code);
+      const code = fbErr?.code ?? "";
+      if (code === "auth/email-already-in-use") {
+        throw new Error("That username is already taken.");
       }
+      if (code === "auth/weak-password") {
+        throw new Error("Password must be at least 6 characters.");
+      }
+      throw new Error("Registration failed. Please try again.");
     }
 
-    const res = await fetch(`${API_BASE}/auth/register`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password, displayName }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Registration failed");
+    const { uid } = credential.user;
+    const idToken = await credential.user.getIdToken();
 
-    await AsyncStorage.setItem("sea_token", data.token);
-    await AsyncStorage.setItem("sea_user", JSON.stringify(data.user));
-    setToken(data.token);
-    setUser(data.user);
+    const profile = await ensureFirestoreProfile(uid, username, displayName || username);
+
+    const userData: User = {
+      id: profile.numericId,
+      username: profile.username,
+      displayName: profile.displayName,
+      role: profile.role,
+    };
+
+    await AsyncStorage.setItem("sea_token", idToken);
+    await AsyncStorage.setItem("sea_user", JSON.stringify(userData));
+    setToken(idToken);
+    setUser(userData);
   }, []);
 
   const logout = useCallback(async () => {
