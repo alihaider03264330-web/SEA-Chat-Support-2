@@ -33,7 +33,9 @@ import {
 
 import { firebaseAuth, firestore, rtdb, getChatId, uidToNumericId } from "@/lib/firebase";
 
-type TabKey = "users" | "conversations" | "messages";
+type TabKey = "users" | "conversations" | "messages" | "contacts";
+
+interface Assignment { id: string; a: number; b: number; }
 
 interface User { id: number; uid: string; username: string; displayName: string; role: string; createdAt: string; }
 interface Message { id: string; sender: string; receiver: string; message: string; type: string; fileName?: string; timestamp: string; }
@@ -211,6 +213,9 @@ export default function AdminDashboard() {
   const [showAddUser, setShowAddUser] = useState(false);
   const [newUser, setNewUser] = useState({ username: "", displayName: "", password: "", role: "student" });
   const [authChecked, setAuthChecked] = useState(false);
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [selectedContactUser, setSelectedContactUser] = useState<User | null>(null);
+  const [showPickPartner, setShowPickPartner] = useState(false);
 
   useEffect(() => {
     AsyncStorage.getItem("sea_admin_user").then(u => { if (u) setAdminUser(u); });
@@ -266,6 +271,16 @@ export default function AdminDashboard() {
         setConvos(await loadAllConversations());
       } else if (tab === "messages" && selectedConvo) {
         setMessages(await loadMessagesForConvo(selectedConvo.user1, selectedConvo.user2));
+      } else if (tab === "contacts") {
+        const aSnap = await getDocs(collection(firestore, "contactAssignments"));
+        const out: Assignment[] = [];
+        aSnap.forEach((d) => {
+          const data = d.data() as { a?: number; b?: number };
+          if (typeof data.a === "number" && typeof data.b === "number") {
+            out.push({ id: d.id, a: data.a, b: data.b });
+          }
+        });
+        setAssignments(out);
       }
     } catch (e: unknown) {
       Alert.alert("Error", e instanceof Error ? e.message : "Something went wrong");
@@ -367,9 +382,65 @@ export default function AdminDashboard() {
 
   const tabs: { key: TabKey; icon: string; label: string }[] = [
     { key: "users", icon: "users", label: "Users" },
+    { key: "contacts", icon: "link", label: "Contacts" },
     { key: "conversations", icon: "message-square", label: "Chats" },
     { key: "messages", icon: "mail", label: "Messages" },
   ];
+
+  function assignmentDocId(x: number, y: number): string {
+    const lo = Math.min(x, y);
+    const hi = Math.max(x, y);
+    return `${lo}_${hi}`;
+  }
+
+  async function handleAddAssignment(partner: User) {
+    if (!selectedContactUser) return;
+    const a = Math.min(selectedContactUser.id, partner.id);
+    const b = Math.max(selectedContactUser.id, partner.id);
+    if (a === b) { Alert.alert("Error", "Cannot assign a user to themselves."); return; }
+    const id = assignmentDocId(a, b);
+    try {
+      await setDoc(doc(firestore, "contactAssignments", id), { a, b });
+      setAssignments(prev => prev.some(x => x.id === id) ? prev : [...prev, { id, a, b }]);
+      setShowPickPartner(false);
+    } catch (e: unknown) {
+      Alert.alert("Error", e instanceof Error ? e.message : "Failed to assign");
+    }
+  }
+
+  async function handleRemoveAssignment(asn: Assignment) {
+    Alert.alert("Remove Contact", "Unassign these two users? They will no longer see each other in their contact list.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Remove", style: "destructive", onPress: async () => {
+        try {
+          await deleteDoc(doc(firestore, "contactAssignments", asn.id));
+          setAssignments(prev => prev.filter(x => x.id !== asn.id));
+        } catch (e: unknown) {
+          Alert.alert("Error", e instanceof Error ? e.message : "Failed to remove");
+        }
+      }},
+    ]);
+  }
+
+  const userById = useMemo(() => {
+    const m = new Map<number, User>();
+    for (const u of users) m.set(u.id, u);
+    return m;
+  }, [users]);
+
+  const selectedUserAssignments = useMemo(() => {
+    if (!selectedContactUser) return [] as Assignment[];
+    return assignments.filter(x => x.a === selectedContactUser.id || x.b === selectedContactUser.id);
+  }, [assignments, selectedContactUser]);
+
+  const partnerCandidates = useMemo(() => {
+    if (!selectedContactUser) return [] as User[];
+    const linkedIds = new Set<number>();
+    for (const a of selectedUserAssignments) {
+      linkedIds.add(a.a === selectedContactUser.id ? a.b : a.a);
+    }
+    return users.filter(u => u.id !== selectedContactUser.id && !linkedIds.has(u.id));
+  }, [users, selectedContactUser, selectedUserAssignments]);
 
   const renderMessage = useCallback(({ item: msg }: { item: Message }) => {
     const isHttpMedia = msg.message.startsWith("http");
@@ -532,6 +603,67 @@ export default function AdminDashboard() {
             </View>
           )}
 
+          {tab === "contacts" && (
+            <View>
+              {!selectedContactUser ? (
+                <>
+                  <Text style={[styles.sectionTitle, { marginBottom: 6 }]}>Select a user to manage their contacts</Text>
+                  <Text style={styles.hint}>Only assigned pairs can chat with each other.</Text>
+                  {users.map(u => {
+                    const count = assignments.filter(x => x.a === u.id || x.b === u.id).length;
+                    return (
+                      <Pressable key={u.uid} style={styles.card} onPress={() => setSelectedContactUser(u)}>
+                        <View style={{ marginRight: 12 }}>
+                          <UserAvatar id={String(u.id)} name={u.displayName} size={40} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.cardTitle}>{u.displayName}</Text>
+                          <Text style={styles.cardSub}>@{u.username} · {count} contact{count === 1 ? "" : "s"}</Text>
+                        </View>
+                        <Feather name="chevron-right" size={18} color="#60a5fa" />
+                      </Pressable>
+                    );
+                  })}
+                </>
+              ) : (
+                <>
+                  <View style={styles.sectionHeader}>
+                    <Pressable onPress={() => setSelectedContactUser(null)} style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
+                      <Feather name="arrow-left" size={16} color="#60a5fa" />
+                      <Text style={styles.sectionTitle} numberOfLines={1}>{selectedContactUser.displayName}'s contacts ({selectedUserAssignments.length})</Text>
+                    </Pressable>
+                    <Pressable style={styles.addBtn} onPress={() => setShowPickPartner(true)}>
+                      <Feather name="plus" size={14} color="#fff" />
+                      <Text style={styles.addBtnText}>Assign</Text>
+                    </Pressable>
+                  </View>
+                  {selectedUserAssignments.length === 0 ? (
+                    <Text style={styles.emptyText}>No contacts assigned. Tap "Assign" to add one.</Text>
+                  ) : (
+                    selectedUserAssignments.map(asn => {
+                      const partnerId = asn.a === selectedContactUser.id ? asn.b : asn.a;
+                      const partner = userById.get(partnerId);
+                      return (
+                        <View key={asn.id} style={styles.card}>
+                          <View style={{ marginRight: 12 }}>
+                            <UserAvatar id={String(partnerId)} name={partner?.displayName ?? String(partnerId)} size={36} />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.cardTitle}>{partner?.displayName ?? `User #${partnerId}`}</Text>
+                            <Text style={styles.cardSub}>{partner ? `@${partner.username}` : "unknown user"}</Text>
+                          </View>
+                          <Pressable onPress={() => handleRemoveAssignment(asn)} style={styles.deleteBtn}>
+                            <Feather name="trash-2" size={16} color="#f87171" />
+                          </Pressable>
+                        </View>
+                      );
+                    })
+                  )}
+                </>
+              )}
+            </View>
+          )}
+
           {tab === "conversations" && (
             <View>
               <Text style={[styles.sectionTitle, { marginBottom: 12 }]}>All Conversations ({convos.length})</Text>
@@ -595,6 +727,37 @@ export default function AdminDashboard() {
           )}
         </ScrollView>
       )}
+
+      <Modal visible={showPickPartner} transparent animationType="fade" onRequestClose={() => setShowPickPartner(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modal, { maxHeight: "75%" }]}>
+            <Text style={styles.modalTitle}>Assign contact for {selectedContactUser?.displayName}</Text>
+            {partnerCandidates.length === 0 ? (
+              <Text style={styles.emptyText}>No other users available to assign.</Text>
+            ) : (
+              <ScrollView style={{ maxHeight: 360 }}>
+                {partnerCandidates.map(p => (
+                  <Pressable key={p.uid} style={styles.card} onPress={() => handleAddAssignment(p)}>
+                    <View style={{ marginRight: 12 }}>
+                      <UserAvatar id={String(p.id)} name={p.displayName} size={36} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.cardTitle}>{p.displayName}</Text>
+                      <Text style={styles.cardSub}>@{p.username} · {p.role}</Text>
+                    </View>
+                    <Feather name="plus-circle" size={18} color="#60a5fa" />
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
+            <View style={{ flexDirection: "row", marginTop: 14 }}>
+              <Pressable style={[styles.modalBtn, { backgroundColor: "#334155", flex: 1 }]} onPress={() => setShowPickPartner(false)}>
+                <Text style={styles.modalBtnText}>Close</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={showAddUser} transparent animationType="fade" onRequestClose={() => setShowAddUser(false)}>
         <View style={styles.modalOverlay}>

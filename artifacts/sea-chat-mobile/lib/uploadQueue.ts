@@ -361,91 +361,23 @@ export function isGlobalQueueProcessing(): boolean {
 }
 
 export async function processGlobalUploadQueue(
-  token: string,
+  _token: string,
   senderId: string,
-  apiBase?: string
+  _apiBase?: string
 ): Promise<void> {
+  // Legacy chunked-API queue is deprecated. New uploads go directly to Firebase
+  // Storage from `uploadAndSend` in chat/[userId].tsx and never enqueue.
+  // This function now just drains any stale items left in AsyncStorage from a
+  // previous app version so they don't sit forever or trigger broken retries.
   if (_isProcessingGlobal) return;
   _isProcessingGlobal = true;
   try {
     const queue = await getUploadQueue();
-    const myPending = queue.filter((q) => q.senderId === senderId);
-    if (myPending.length === 0) return;
-
-    const apiDomain = process.env.EXPO_PUBLIC_DOMAIN!;
-
-    for (const item of myPending) {
-      try {
-        // Verify file still exists on disk — if the user cleared their storage
-        // there's nothing we can do, so drop the item.
-        const info = await FileSystem.getInfoAsync(item.uri);
-        if (!info.exists) {
-          await dequeueUpload(item.id);
-          await clearUploadNotification(item.id);
-          continue;
-        }
-
-        showUploadNotification(item.id, item.fileName, 1).catch(() => {});
-
-        // Use the same chunked + resumable uploader. It will check with the server
-        // which chunks are already there and only re-upload the missing ones.
-        const startChunk = item.uploadedChunks ?? 0;
-        const json = await uploadInChunks(
-          apiDomain,
-          item.id,
-          item.uri,
-          item.fileName,
-          item.fileType,
-          token,
-          (progress) => {
-            const totalChunks = item.totalChunks ?? Math.max(1, Math.ceil(((info as any).size ?? 0) / CHUNK_SIZE));
-            const doneChunks = Math.floor((progress.percent / 100) * totalChunks);
-            updateUploadChunks(item.id, doneChunks, totalChunks).catch(() => {});
-            showUploadNotification(item.id, item.fileName, progress.percent).catch(() => {});
-          },
-          undefined,
-          startChunk
-        );
-
-        const resolvedFileName = item.fileName || json.fileName || null;
-
-        const newMsgRef = await push(ref(rtdb, `/chats/${item.chatId}/messages`), {
-          sender: item.senderId,
-          receiver: item.receiverId,
-          message: json.url,
-          type: item.fileType,
-          fileName: resolvedFileName,
-          isSeen: false,
-          timestamp: item.timestamp,
-        });
-
-        if (apiBase && newMsgRef.key) {
-          fetch(`${apiBase}/messages`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-            body: JSON.stringify({
-              sender: item.senderId,
-              receiver: item.receiverId,
-              message: json.url,
-              type: item.fileType,
-              fileName: resolvedFileName,
-            }),
-          }).catch(() => {});
-        }
-
-        await dequeueUpload(item.id);
-        await clearUploadNotification(item.id);
-        await showUploadCompleteNotification(item.id, item.fileName);
-        FileSystem.deleteAsync(item.uri, { idempotent: true }).catch(() => {});
-      } catch {
-        // Leave in queue — chunked uploader supports true resume next time.
-        // Bump the retry counter so we don't loop forever on a permanently-bad item.
-        const shouldRetry = await incrementUploadRetry(item.id);
-        if (!shouldRetry) {
-          await dequeueUpload(item.id);
-          await clearUploadNotification(item.id);
-        }
-      }
+    const mine = queue.filter((q) => q.senderId === senderId);
+    for (const item of mine) {
+      try { await clearUploadNotification(item.id); } catch {}
+      try { await dequeueUpload(item.id); } catch {}
+      FileSystem.deleteAsync(item.uri, { idempotent: true }).catch(() => {});
     }
   } finally {
     _isProcessingGlobal = false;

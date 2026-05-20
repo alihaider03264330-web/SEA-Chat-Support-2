@@ -952,11 +952,7 @@ export default function ChatScreen() {
 
         const dbIds = unseenFromOther.map((m) => m.dbId).filter(Boolean) as number[];
         if (dbIds.length > 0) {
-          fetch(`${apiBase}/messages/mark-seen`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ messageIds: dbIds, viewerId: String(user.id) }),
-          }).catch(() => {});
+          void 0;
         }
       }
     });
@@ -984,140 +980,26 @@ export default function ChatScreen() {
   // ─────────────────────────────────────────────────────────────────────────
 
   const processUploadQueue = useCallback(async () => {
-    if (!user || !token || !userId) return;
-    // Prevent concurrent queue processing — avoids duplicate uploads when
-    // the useEffect and the Retry button fire at the same time.
-    if (isProcessingQueueRef.current) return;
-    isProcessingQueueRef.current = true;
-    try {
-    const queue = await getUploadQueue();
-    const myPending = queue.filter(
-      (q) => q.senderId === String(user.id) && q.receiverId === String(userId)
-    );
-    if (myPending.length === 0) return;
-
-    // Process each queued item using chunked upload — supports true resume
-    for (const item of myPending) {
-      setSending(true);
-      setSendingType(item.fileType);
-      setUploadProgress(null);
-      let lastProgress: UploadProgress | null = null;
+      // Legacy chunked-API queue is deprecated. New uploads go directly to
+      // Firebase Storage from `uploadAndSend` and never enqueue. Drain any
+      // stale items left from a previous app version so the UI doesn't show
+      // ghost pending uploads.
+      if (!user) return;
+      if (isProcessingQueueRef.current) return;
+      isProcessingQueueRef.current = true;
       try {
-        const domain = process.env.EXPO_PUBLIC_DOMAIN!;
-        const startChunk = item.uploadedChunks ?? 0;
-
-        const abortCtrl = new AbortController();
-        abortControllerRef.current = abortCtrl;
-
-        const json = await uploadInChunks(
-          domain,
-          item.id,
-          item.uri,
-          item.fileName,
-          item.fileType,
-          token,
-          (progress) => { setUploadProgress(progress); lastProgress = progress; },
-          abortCtrl.signal,
-          startChunk
+        const queue = await getUploadQueue();
+        const mine = queue.filter(
+          (q) => q.senderId === String(user.id) && q.receiverId === String(userId)
         );
-
-        abortControllerRef.current = null;
-        setUploadProgress({ loaded: 100, total: 100, percent: 100 });
-
-        const resolvedFileName = item.fileName || json.fileName || null;
-        const chatId = item.chatId;
-        const timestamp = item.timestamp;
-
-        const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), {
-          sender: String(user.id),
-          receiver: String(userId),
-          message: json.url,
-          type: item.fileType,
-          fileName: resolvedFileName,
-          isSeen: false,
-          timestamp,
-        });
-
-        fetch(`${apiBase}/messages`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({
-            sender: String(user.id),
-            receiver: userId,
-            message: json.url,
-            type: item.fileType,
-            fileName: resolvedFileName,
-          }),
-        }).then(async (res) => {
-          if (res.ok && newMsgRef.key) {
-            const apiMsg = await res.json();
-            update(ref(rtdb, `/chats/${chatId}/messages/${newMsgRef.key}`), { dbId: apiMsg.id }).catch(() => {});
-          }
-        }).catch(() => {});
-
-        await dequeueUpload(item.id);
-        FileSystem.deleteAsync(item.uri, { idempotent: true }).catch(() => {});
-      } catch (err) {
-        abortControllerRef.current = null;
-        const errMsg = err instanceof Error ? err.message : "Unknown error";
-        const isCancelled = errMsg.includes("cancelled") || errMsg.includes("aborted");
-
-        // Fall back to simple multipart upload for any failure
-        if (!isCancelled) {
-          try {
-            const domain = process.env.EXPO_PUBLIC_DOMAIN!;
-            const simpleUrl = `https://${domain}/api/media/upload`;
-            const json = await uploadWithProgress(
-              simpleUrl, item.uri, item.fileName, item.mimeType, item.fileType, token,
-              (progress) => setUploadProgress(progress), uploadXhrRef
-            );
-            setUploadProgress({ loaded: 100, total: 100, percent: 100 });
-            const resolvedFileName = item.fileName || json.fileName || null;
-            const newMsgRef = await push(ref(rtdb, `/chats/${item.chatId}/messages`), {
-              sender: String(user.id), receiver: String(userId),
-              message: json.url, type: item.fileType,
-              fileName: resolvedFileName, isSeen: false, timestamp: item.timestamp,
-            });
-            fetch(`${apiBase}/messages`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-              body: JSON.stringify({ sender: String(user.id), receiver: userId, message: json.url, type: item.fileType, fileName: resolvedFileName }),
-            }).then(async (res) => {
-              if (res.ok && newMsgRef.key) {
-                const apiMsg = await res.json();
-                update(ref(rtdb, `/chats/${item.chatId}/messages/${newMsgRef.key}`), { dbId: apiMsg.id }).catch(() => {});
-              }
-            }).catch(() => {});
-            await dequeueUpload(item.id);
-            FileSystem.deleteAsync(item.uri, { idempotent: true }).catch(() => {});
-            continue;
-          } catch (fallbackErr) {
-            const fallbackMsg = fallbackErr instanceof Error ? fallbackErr.message : "";
-            const fallbackCancelled = fallbackMsg.includes("cancelled") || fallbackMsg.includes("aborted");
-            await dequeueUpload(item.id);
-            FileSystem.deleteAsync(item.uri, { idempotent: true }).catch(() => {});
-            if (!fallbackCancelled) {
-              Alert.alert(
-                "Upload Failed",
-                "The file could not be sent. Please check your connection and try again.",
-                [{ text: "OK" }]
-              );
-            }
-          }
-        } else {
-          await dequeueUpload(item.id);
+        for (const item of mine) {
+          await dequeueUpload(item.id).catch(() => {});
           FileSystem.deleteAsync(item.uri, { idempotent: true }).catch(() => {});
         }
       } finally {
-        setSending(false);
-        setSendingType(null);
-        setUploadProgress(null);
+        isProcessingQueueRef.current = false;
       }
-    }
-    } finally {
-      isProcessingQueueRef.current = false;
-    }
-  }, [user, token, userId, apiBase]);
+    }, [user, userId]);
 
   const cancelUpload = useCallback(async () => {
     uploadCancelledRef.current = true;
@@ -1250,10 +1132,7 @@ export default function ChatScreen() {
       const chatId = getChatId(String(user.id), String(userId));
       await remove(ref(rtdb, `/chats/${chatId}/messages/${m.id}`));
       if (m.dbId) {
-        fetch(`${apiBase}/messages/${m.dbId}?sender=${user.id}`, {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${token}` },
-        }).catch(() => {});
+        void 0;
       }
     } catch (err) {
       Alert.alert("Failed", "Could not delete message.");
@@ -1300,11 +1179,7 @@ export default function ChatScreen() {
           edited: true,
         });
         if (target.dbId) {
-          fetch(`${apiBase}/messages/${target.dbId}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ sender: String(user.id), message: msg }),
-          }).catch(() => {});
+          void 0;
         }
       } finally {
         setSending(false);
@@ -1335,16 +1210,7 @@ export default function ChatScreen() {
       const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), fbPayload);
 
       // 2. Call existing API for push notification + admin panel record
-      fetch(`${apiBase}/messages`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ sender: String(user.id), receiver: userId, message: msg, type: "text", ...(currentReply ? { replyTo: currentReply } : {}) }),
-      }).then(async (res) => {
-        if (res.ok && newMsgRef.key) {
-          const apiMsg = await res.json();
-          update(ref(rtdb, `/chats/${chatId}/messages/${newMsgRef.key}`), { dbId: apiMsg.id }).catch(() => {});
-        }
-      }).catch(() => {});
+      void 0;
 
       inputRef.current?.focus();
     } catch {
@@ -1365,142 +1231,25 @@ export default function ChatScreen() {
     uploadCancelledRef.current = false;
     setSending(true);
     setSendingType(fileType);
-    // Show 1% immediately so user sees progress has started
     setUploadProgress({ loaded: 0, total: 100, percent: 1 });
 
     const chatId = getChatId(String(user.id), String(userId));
     const timestamp = new Date().toISOString();
-    const domain = process.env.EXPO_PUBLIC_DOMAIN!;
-    // Files >= this size go through the chunked + resumable + persistent-queue path,
-    // so they survive app backgrounding / screen lock / network blips. Smaller files
-    // use a simple XHR multipart for fast first-byte response and accurate progress.
-    const SIMPLE_UPLOAD_THRESHOLD = 2 * 1024 * 1024;
-
-    // Stable upload id used by the resumable chunk endpoint AND the persistent queue
     const uploadId = `up_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-    const queuedAtRef = { current: false };
+    const abortCtrl = new AbortController();
+    abortControllerRef.current = abortCtrl;
 
     try {
-      // Check file size to decide upload strategy
-      let fileSize = 0;
-      try {
-        const info = await FileSystem.getInfoAsync(uri, { size: true });
-        fileSize = (info as any).size ?? 0;
-      } catch {}
+      const fb = await uploadToFirebaseStorage(
+        uri, uploadId, name, fileType, mimeType,
+        (progress) => setUploadProgress(progress),
+        abortCtrl.signal
+      );
 
-      const useSimple = fileSize < SIMPLE_UPLOAD_THRESHOLD || fileSize === 0;
-      let json: { url: string; fileName: string };
-
-      const uploadUrl = `https://${domain}/api/media/upload`;
-
-      if (useSimple) {
-        // Fast path for tiny files: XHR multipart for instant progress events
-        json = await uploadWithProgress(
-          uploadUrl, uri, name, mimeType, fileType, token ?? "",
-          (progress) => setUploadProgress(progress), uploadXhrRef
-        );
-      } else {
-        // Large file path: upload directly to Firebase Storage (no Replit proxy
-        // hops, no body-size limits, native resumable uploads). On any failure
-        // we fall back to the chunked-to-API path which also supports resume.
-        //
-        // Persist to AsyncStorage queue first — if the OS kills us mid-upload,
-        // processGlobalUploadQueue (in AuthContext) will retry on re-foreground.
-        await enqueueUpload({
-          id: uploadId,
-          uri,
-          fileName: name,
-          mimeType,
-          fileType,
-          senderId: String(user.id),
-          receiverId: String(userId),
-          chatId,
-          rtdbKey: null,
-          timestamp,
-          uploadedChunks: 0,
-          totalChunks: Math.ceil(fileSize / CHUNK_SIZE),
-        });
-        queuedAtRef.current = true;
-
-        const abortCtrl = new AbortController();
-        abortControllerRef.current = abortCtrl;
-
-        // Show sticky progress notification so the user sees the upload is alive
-        // even if they switch apps or lock their screen.
-        showUploadNotification(uploadId, name, 1).catch(() => {});
-
-        const onProg = (progress: UploadProgress) => {
-          setUploadProgress(progress);
-          showUploadNotification(uploadId, name, progress.percent).catch(() => {});
-        };
-
-        try {
-          // PRIMARY PATH: native streaming multipart upload via expo-file-system.
-          //
-          // Why this is the only sane choice for mobile file uploads:
-          // - File is streamed from disk to socket by NATIVE code. JS heap usage
-          //   stays at ~0 MB regardless of file size (we used to OOM at ~250 MB
-          //   with the base64+JSON chunked approach, which is why uploads were
-          //   sticking at 1%).
-          // - Native HTTP keeps the socket open during brief JS pauses.
-          // - Real-time progress callbacks at ~100 ms intervals, calculated from
-          //   actual bytes-on-the-wire (not estimated from chunk completion).
-          // - Single multipart POST → no chunk-assembly server overhead.
-          json = await uploadFileNative(
-            domain,
-            uri,
-            name,
-            fileType,
-            mimeType,
-            token ?? "",
-            onProg,
-            abortCtrl.signal
-          );
-        } catch (nativeErr) {
-          const nmsg = nativeErr instanceof Error ? nativeErr.message : "";
-          if (nmsg.includes("cancelled")) throw nativeErr;
-
-          // FALLBACK 1: chunked-to-API. Used if the native upload errored mid-way
-          // (e.g. genuine connection loss) — the chunked path supports byte-level
-          // resume so a retry doesn't restart from zero. Note: with a 2 MB chunk
-          // size and only 3-way parallelism, JS heap pressure stays under 15 MB.
-          try {
-            json = await uploadInChunks(
-              domain,
-              uploadId,
-              uri,
-              name,
-              fileType,
-              token ?? "",
-              (progress) => {
-                onProg(progress);
-                const totalChunks = Math.ceil(fileSize / CHUNK_SIZE);
-                const doneChunks = Math.floor((progress.percent / 100) * totalChunks);
-                updateUploadChunks(uploadId, doneChunks, totalChunks).catch(() => {});
-              },
-              abortCtrl.signal,
-              0
-            );
-          } catch (chunkErr) {
-            const cmsg = chunkErr instanceof Error ? chunkErr.message : "";
-            if (cmsg.includes("cancelled")) throw chunkErr;
-
-            // FALLBACK 2: Firebase Storage (works only if our API server is down).
-            const fb = await uploadToFirebaseStorage(
-              uri, uploadId, name, fileType, mimeType, onProg, abortCtrl.signal
-            );
-            json = { url: fb.url, fileName: fb.fileName };
-          }
-        }
-
-        abortControllerRef.current = null;
-      }
-
-      // If user cancelled while upload was in flight, don't send the message
       if (uploadCancelledRef.current) return;
 
       setUploadProgress({ loaded: 100, total: 100, percent: 100 });
-      const resolvedFileName = name || json.fileName || null;
+      const resolvedFileName = name || fb.fileName || null;
       const currentReply = replyToRef.current;
       replyToRef.current = null;
       setReplyTo(null);
@@ -1508,7 +1257,7 @@ export default function ChatScreen() {
       const fbBody: Record<string, unknown> = {
         sender: String(user.id),
         receiver: String(userId),
-        message: json.url,
+        message: fb.url,
         type: fileType,
         fileName: resolvedFileName,
         isSeen: false,
@@ -1516,59 +1265,15 @@ export default function ChatScreen() {
       };
       if (currentReply) fbBody.replyTo = currentReply;
 
-      const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), fbBody);
-
-      fetch(`${apiBase}/messages`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          sender: String(user.id),
-          receiver: userId,
-          message: json.url,
-          type: fileType,
-          fileName: resolvedFileName,
-          ...(currentReply ? { replyTo: currentReply } : {}),
-        }),
-      }).then(async (res) => {
-        if (res.ok && newMsgRef.key) {
-          const apiMsg = await res.json() as { id: number };
-          update(ref(rtdb, `/chats/${chatId}/messages/${newMsgRef.key}`), { dbId: apiMsg.id }).catch(() => {});
-        }
-      }).catch(() => {});
-
-      // Upload + send succeeded — clean up queue + notification
-      if (queuedAtRef.current) {
-        await dequeueUpload(uploadId).catch(() => {});
-        clearUploadNotification(uploadId).catch(() => {});
-        showUploadCompleteNotification(uploadId, name).catch(() => {});
-      }
+      await push(ref(rtdb, `/chats/${chatId}/messages`), fbBody);
     } catch (err) {
-      abortControllerRef.current = null;
-      uploadXhrRef.current?.abort();
-      uploadXhrRef.current = null;
       const errMsg = err instanceof Error ? err.message : "";
       const isCancelled = errMsg.includes("cancelled") || errMsg.includes("aborted");
-
-      if (queuedAtRef.current) {
-        // Failure: leave the item in the queue so processGlobalUploadQueue can resume
-        // it from the last good chunk when the app comes back to the foreground.
-        // On explicit cancel, remove it.
-        if (isCancelled) {
-          await dequeueUpload(uploadId).catch(() => {});
-          clearUploadNotification(uploadId).catch(() => {});
-        }
-        // Network error: keep queued, just clear the in-app notification
-        // (processGlobalUploadQueue will re-show it).
+      if (!isCancelled) {
+        Alert.alert("Upload Failed", "Could not upload the file. Please check your connection and try again.");
       }
-
-      // Do NOT show a blocking modal on transient network/pause errors — the file
-      // is still in the persistent queue and will be retried automatically by:
-      //   1. The 15-second in-foreground retry loop in AuthContext
-      //   2. The AppState 'active' handler when the app comes back to foreground
-      //   3. The expo-background-fetch task when the OS wakes us
-      // Showing an alert here interrupts the auto-resume and confuses the user.
-      // The sticky upload notification stays visible so the user knows it's pending.
     } finally {
+      abortControllerRef.current = null;
       setSending(false);
       setSendingType(null);
       setUploadProgress(null);
@@ -1610,8 +1315,6 @@ export default function ChatScreen() {
     const currentReply = replyToRef.current;
     replyToRef.current = null;
     setReplyTo(null);
-    const domain = process.env.EXPO_PUBLIC_DOMAIN!;
-    const uploadUrl = `https://${domain}/api/media/upload`;
     const urls: string[] = [];
     const names: string[] = [];
     try {
@@ -1619,21 +1322,20 @@ export default function ChatScreen() {
         if (uploadCancelledRef.current) break;
         const asset = result.assets[i];
         const fname = asset.fileName ?? `image_${i + 1}.jpg`;
-        const json = await uploadWithProgress(
-          uploadUrl,
+        const uploadId = `up_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 8)}`;
+        const fb = await uploadToFirebaseStorage(
           asset.uri,
+          uploadId,
           fname,
-          asset.mimeType ?? "image/jpeg",
           "image",
-          token ?? "",
+          asset.mimeType ?? "image/jpeg",
           (p) => {
             const overallPct = Math.round(((i + p.percent / 100) / result.assets.length) * 100);
             setUploadProgress({ loaded: overallPct, total: 100, percent: overallPct });
           },
-          uploadXhrRef
         );
-        urls.push(json.url);
-        names.push(json.fileName);
+        urls.push(fb.url);
+        names.push(fb.fileName);
       }
       if (urls.length === 0) return;
 
@@ -1653,24 +1355,7 @@ export default function ChatScreen() {
       };
       if (currentReply) fbImagesBody.replyTo = currentReply;
 
-      const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), fbImagesBody);
-
-      fetch(`${apiBase}/messages`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          sender: String(user.id),
-          receiver: userId,
-          message: messageBody,
-          type: "images",
-          ...(currentReply ? { replyTo: currentReply } : {}),
-        }),
-      }).then(async (res) => {
-        if (res.ok && newMsgRef.key) {
-          const apiMsg = await res.json();
-          update(ref(rtdb, `/chats/${chatId}/messages/${newMsgRef.key}`), { dbId: apiMsg.id }).catch(() => {});
-        }
-      }).catch(() => {});
+      await push(ref(rtdb, `/chats/${chatId}/messages`), fbImagesBody);
     } catch (err) {
       Alert.alert("Upload Failed", err instanceof Error ? err.message : "Could not send images.");
     } finally {

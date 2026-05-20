@@ -131,22 +131,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!token || !user) return;
-
+    // One-shot drain of any stale items left from a previous app version.
+    // New uploads go directly to Firebase Storage and never enqueue, so no
+    // periodic retry is needed.
     const uid = String(user.id);
-    const tick = () => processGlobalUploadQueue(token, uid, API_BASE).catch(() => {});
-
-    tick();
-
-    const interval = setInterval(tick, 15_000);
-
-    const sub = AppState.addEventListener("change", (nextState: AppStateStatus) => {
-      if (nextState === "active") tick();
-    });
-
-    return () => {
-      clearInterval(interval);
-      sub.remove();
-    };
+    processGlobalUploadQueue(token, uid, API_BASE).catch(() => {});
   }, [token, user]);
 
   const login = useCallback(async (username: string, password: string) => {

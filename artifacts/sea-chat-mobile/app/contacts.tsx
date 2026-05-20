@@ -139,17 +139,31 @@ export default function ContactsScreen() {
 
   const fetchContacts = useCallback(async () => {
     try {
-      const snapshot = await getDocs(collection(firestore, "users"));
+      if (!user?.id) { setContacts([]); return; }
+      const myId = Number(user.id);
+
+      // Load assignments first; only users with an assignment to me are visible
+      const assignSnap = await getDocs(collection(firestore, "contactAssignments"));
+      const allowedIds = new Set<number>();
+      assignSnap.forEach((d) => {
+        const data = d.data() as { a?: number; b?: number };
+        if (typeof data.a !== "number" || typeof data.b !== "number") return;
+        if (data.a === myId) allowedIds.add(data.b);
+        else if (data.b === myId) allowedIds.add(data.a);
+      });
+
+      const userSnap = await getDocs(collection(firestore, "users"));
       const all: Contact[] = [];
-      snapshot.forEach((docSnap) => {
+      userSnap.forEach((docSnap) => {
         const data = docSnap.data();
-        if (data.numericId !== user?.id) {
-          all.push({
-            id: data.numericId as number,
-            username: data.username as string,
-            displayName: data.displayName as string,
-          });
-        }
+        const nid = data.numericId as number;
+        if (nid === myId) return;
+        if (!allowedIds.has(nid)) return;
+        all.push({
+          id: nid,
+          username: data.username as string,
+          displayName: data.displayName as string,
+        });
       });
       setContacts(all);
       setError("");
@@ -241,7 +255,7 @@ export default function ContactsScreen() {
     if (tapCountRef.current >= 5) {
       tapCountRef.current = 0;
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      router.push("/admin/index");
+      router.push("/admin" as never);
     } else {
       tapTimerRef.current = setTimeout(() => { tapCountRef.current = 0; }, 2000);
     }
@@ -288,7 +302,7 @@ export default function ContactsScreen() {
           <View style={styles.center}>
             <Feather name="users" size={48} color={SEA.textLight} />
             <Text style={styles.emptyTitle}>No contacts yet</Text>
-            <Text style={styles.emptySubtitle}>Register more users to start chatting</Text>
+            <Text style={styles.emptySubtitle}>An admin needs to assign contacts to you before you can chat.</Text>
           </View>
         ) : (
           <FlatList
