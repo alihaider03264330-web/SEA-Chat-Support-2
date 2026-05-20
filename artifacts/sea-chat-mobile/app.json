@@ -85,13 +85,9 @@
       "typedRoutes": true,
       "reactCompiler": true
     },
-    "owner": "academy123456",
     "extra": {
       "router": {
         "origin": "https://replit.com/"
-      },
-      "eas": {
-        "projectId": "502e4b01-fa44-40d3-9608-818cdf16037b"
       }
     }
   }
