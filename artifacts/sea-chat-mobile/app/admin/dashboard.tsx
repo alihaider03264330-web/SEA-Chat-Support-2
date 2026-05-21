@@ -433,9 +433,17 @@ export default function AdminDashboard() {
     if (a === b) { Alert.alert("Error", "Cannot assign a user to themselves."); return; }
     const id = assignmentDocId(a, b);
     try {
-      await setDoc(doc(firestore, "contactAssignments", id), { a, b });
+      await setDoc(doc(firestore, "contactAssignments", id), {
+        a,
+        b,
+        aUid: selectedContactUser.id === a ? selectedContactUser.uid : partner.uid,
+        bUid: selectedContactUser.id === b ? selectedContactUser.uid : partner.uid,
+        aRole: selectedContactUser.id === a ? selectedContactUser.role : partner.role,
+        bRole: selectedContactUser.id === b ? selectedContactUser.role : partner.role,
+        createdAt: new Date().toISOString(),
+      });
       setAssignments(prev => prev.some(x => x.id === id) ? prev : [...prev, { id, a, b }]);
-      setShowPickPartner(false);
+      // Keep modal open so admin can add MORE students/tutors in one go (true many-to-many flow).
     } catch (e: unknown) {
       Alert.alert("Error", e instanceof Error ? e.message : "Failed to assign");
     }
@@ -466,25 +474,47 @@ export default function AdminDashboard() {
     return assignments.filter(x => x.a === selectedContactUser.id || x.b === selectedContactUser.id);
   }, [assignments, selectedContactUser]);
 
+  const linkedIdsForSelected = useMemo(() => {
+    const ids = new Set<number>();
+    if (!selectedContactUser) return ids;
+    for (const a of selectedUserAssignments) {
+      ids.add(a.a === selectedContactUser.id ? a.b : a.a);
+    }
+    return ids;
+  }, [selectedContactUser, selectedUserAssignments]);
+
+  // Show ALL other users in the picker (never returns an unhelpful empty list).
+  // Opposite-role users are prioritized at the top; already-linked users are
+  // hidden by default but admin can include them via the "Show all" toggle.
+  const [pickerShowAll, setPickerShowAll] = useState(false);
+  const [pickerSearch, setPickerSearch] = useState("");
+
   const partnerCandidates = useMemo(() => {
     if (!selectedContactUser) return [] as User[];
-    const linkedIds = new Set<number>();
-    for (const a of selectedUserAssignments) {
-      linkedIds.add(a.a === selectedContactUser.id ? a.b : a.a);
-    }
-    // Default opposite-role suggestions: tutor sees students, student sees tutors.
-    // Admin still gets the full list.
     const oppositeRole =
       selectedContactUser.role === "tutor" ? "student"
       : selectedContactUser.role === "student" ? "tutor"
       : null;
-    return users.filter(u => {
+    const q = pickerSearch.trim().toLowerCase();
+    const filtered = users.filter(u => {
       if (u.id === selectedContactUser.id) return false;
-      if (linkedIds.has(u.id)) return false;
-      if (oppositeRole && u.role !== oppositeRole) return false;
+      if (u.uid === selectedContactUser.uid) return false;
+      if (!pickerShowAll && linkedIdsForSelected.has(u.id)) return false;
+      if (q) {
+        const hay = `${u.displayName} ${u.username} ${u.role}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     });
-  }, [users, selectedContactUser, selectedUserAssignments]);
+    // Stable sort: opposite-role first, then by name
+    filtered.sort((a, b) => {
+      const ap = oppositeRole ? (a.role === oppositeRole ? 0 : 1) : 0;
+      const bp = oppositeRole ? (b.role === oppositeRole ? 0 : 1) : 0;
+      if (ap !== bp) return ap - bp;
+      return (a.displayName || "").localeCompare(b.displayName || "");
+    });
+    return filtered;
+  }, [users, selectedContactUser, linkedIdsForSelected, pickerShowAll, pickerSearch]);
 
   const renderMessage = useCallback(({ item: msg }: { item: Message }) => {
     const isHttpMedia = msg.message.startsWith("http");
@@ -831,37 +861,131 @@ export default function AdminDashboard() {
         </ScrollView>
       )}
 
-      <Modal visible={showPickPartner} transparent animationType="fade" onRequestClose={() => setShowPickPartner(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modal, { maxHeight: "75%" }]}>
-            <Text style={styles.modalTitle}>
-              {selectedContactUser?.role === "tutor" ? `Assign a student to ${selectedContactUser?.displayName}`
-                : selectedContactUser?.role === "student" ? `Assign a tutor to ${selectedContactUser?.displayName}`
-                : `Assign contact for ${selectedContactUser?.displayName}`}
-            </Text>
+      <Modal
+        visible={showPickPartner}
+        animationType="slide"
+        onRequestClose={() => { setShowPickPartner(false); setPickerSearch(""); setPickerShowAll(false); }}
+      >
+        <View style={[styles.container, { paddingTop: insets.top }]}>
+          <LinearGradient
+            colors={["#0b1e3d", "#1e3a8a", "#1e40af"]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={{ paddingHorizontal: 16, paddingVertical: 14, flexDirection: "row", alignItems: "center", gap: 12 }}
+          >
+            <Pressable
+              onPress={() => { setShowPickPartner(false); setPickerSearch(""); setPickerShowAll(false); }}
+              style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: "rgba(255,255,255,0.12)", alignItems: "center", justifyContent: "center" }}
+            >
+              <Feather name="arrow-left" size={20} color="#fff" />
+            </Pressable>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: "Inter_700Bold", fontSize: 16, color: "#fff" }}>
+                {selectedContactUser?.role === "tutor" ? "Assign students" : selectedContactUser?.role === "student" ? "Assign tutors" : "Assign contact"}
+              </Text>
+              <Text style={{ fontFamily: "Inter_400Regular", fontSize: 12, color: "rgba(255,255,255,0.7)", marginTop: 2 }} numberOfLines={1}>
+                to {selectedContactUser?.displayName ?? ""}
+              </Text>
+            </View>
+          </LinearGradient>
+
+          <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 8, flexDirection: "row", gap: 10, alignItems: "center" }}>
+            <View style={{ flex: 1, flexDirection: "row", alignItems: "center", backgroundColor: "#1e293b", borderRadius: 10, borderWidth: 1, borderColor: "#334155", paddingHorizontal: 12 }}>
+              <Feather name="search" size={16} color="#64748b" />
+              <TextInput
+                placeholder="Search by name, username, or role"
+                placeholderTextColor="#64748b"
+                value={pickerSearch}
+                onChangeText={setPickerSearch}
+                autoCapitalize="none"
+                style={{ flex: 1, paddingVertical: 10, paddingHorizontal: 10, color: "#f1f5f9", fontFamily: "Inter_400Regular", fontSize: 14 }}
+              />
+              {pickerSearch ? (
+                <Pressable onPress={() => setPickerSearch("")}>
+                  <Feather name="x" size={16} color="#64748b" />
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+
+          <View style={{ flexDirection: "row", gap: 8, paddingHorizontal: 14, paddingBottom: 10 }}>
+            <Pressable
+              onPress={() => setPickerShowAll(false)}
+              style={[styles.filterChip, !pickerShowAll && styles.filterChipActive]}
+            >
+              <Text style={[styles.filterChipText, !pickerShowAll && styles.filterChipTextActive]}>Available</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setPickerShowAll(true)}
+              style={[styles.filterChip, pickerShowAll && styles.filterChipActive]}
+            >
+              <Text style={[styles.filterChipText, pickerShowAll && styles.filterChipTextActive]}>Show all users</Text>
+            </Pressable>
+          </View>
+
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 14, paddingTop: 4 }}>
             {partnerCandidates.length === 0 ? (
-              <Text style={styles.emptyText}>No other users available to assign.</Text>
+              <View style={{ paddingVertical: 60, alignItems: "center", gap: 10 }}>
+                <Feather name="users" size={36} color="#475569" />
+                <Text style={[styles.emptyText, { textAlign: "center" }]}>
+                  {users.length <= 1
+                    ? "No other users exist yet. Add users from the Users tab."
+                    : pickerSearch
+                      ? "No users match your search."
+                      : pickerShowAll
+                        ? "No other users available."
+                        : "Everyone is already assigned. Tap \"Show all users\" to view them."}
+                </Text>
+              </View>
             ) : (
-              <ScrollView style={{ maxHeight: 360 }}>
-                {partnerCandidates.map(p => (
-                  <Pressable key={p.uid} style={styles.card} onPress={() => handleAddAssignment(p)}>
+              partnerCandidates.map(p => {
+                const alreadyLinked = linkedIdsForSelected.has(p.id);
+                return (
+                  <Pressable
+                    key={p.uid}
+                    style={[styles.card, alreadyLinked && { opacity: 0.55 }]}
+                    onPress={() => {
+                      if (alreadyLinked) {
+                        Alert.alert("Already assigned", `${p.displayName} is already assigned to ${selectedContactUser?.displayName ?? "this user"}.`);
+                        return;
+                      }
+                      handleAddAssignment(p);
+                    }}
+                  >
                     <View style={{ marginRight: 12 }}>
-                      <UserAvatar id={String(p.id)} name={p.displayName} size={36} />
+                      <UserAvatar id={String(p.id)} name={p.displayName} size={42} />
+                      <View style={{ position: "absolute", bottom: -2, right: -2, width: 14, height: 14, borderRadius: 7, backgroundColor: ROLE_COLORS[p.role] || "#475569", borderWidth: 2, borderColor: "#1e293b" }} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.cardTitle}>{p.displayName}</Text>
-                      <Text style={styles.cardSub}>@{p.username} · {p.role}</Text>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 }}>
+                        <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: `${ROLE_COLORS[p.role] || "#475569"}22`, borderWidth: 1, borderColor: ROLE_COLORS[p.role] || "#475569" }}>
+                          <Text style={{ fontFamily: "Inter_600SemiBold", fontSize: 10, color: ROLE_COLORS[p.role] || "#94a3b8", textTransform: "uppercase", letterSpacing: 0.4 }}>{p.role}</Text>
+                        </View>
+                        <Text style={styles.cardSub} numberOfLines={1}>@{p.username}</Text>
+                      </View>
                     </View>
-                    <Feather name="plus-circle" size={18} color="#60a5fa" />
+                    {alreadyLinked ? (
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                        <Feather name="check-circle" size={16} color="#22c55e" />
+                        <Text style={{ fontFamily: "Inter_600SemiBold", fontSize: 11, color: "#22c55e" }}>Assigned</Text>
+                      </View>
+                    ) : (
+                      <Feather name="plus-circle" size={22} color="#60a5fa" />
+                    )}
                   </Pressable>
-                ))}
-              </ScrollView>
+                );
+              })
             )}
-            <View style={{ flexDirection: "row", marginTop: 14 }}>
-              <Pressable style={[styles.modalBtn, { backgroundColor: "#334155", flex: 1 }]} onPress={() => setShowPickPartner(false)}>
-                <Text style={styles.modalBtnText}>Close</Text>
-              </Pressable>
-            </View>
+          </ScrollView>
+
+          <View style={{ flexDirection: "row", padding: 14, paddingBottom: insets.bottom + 14, borderTopWidth: 1, borderTopColor: "#1e293b" }}>
+            <Pressable
+              style={[styles.modalBtn, { backgroundColor: "#1e40af", flex: 1 }]}
+              onPress={() => { setShowPickPartner(false); setPickerSearch(""); setPickerShowAll(false); }}
+            >
+              <Text style={styles.modalBtnText}>Done</Text>
+            </Pressable>
           </View>
         </View>
       </Modal>
