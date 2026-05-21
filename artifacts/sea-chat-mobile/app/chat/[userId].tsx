@@ -50,7 +50,7 @@ import {
   clearUploadNotification,
   showUploadCompleteNotification,
 } from "@/lib/uploadNotification";
-import { uploadToFirebaseStorage } from "@/lib/firebaseStorageUpload";
+import { uploadToFirebaseStorageNative as uploadToFirebaseStorage } from "@/lib/firebaseStorageUploadNative";
 import { uploadFileNative } from "@/lib/nativeUpload";
 
 import SEA from "@/constants/colors";
@@ -1270,7 +1270,7 @@ export default function ChatScreen() {
       const errMsg = err instanceof Error ? err.message : "";
       const isCancelled = errMsg.includes("cancelled") || errMsg.includes("aborted");
       if (!isCancelled) {
-        Alert.alert("Upload Failed", "Could not upload the file. Please check your connection and try again.");
+        Alert.alert("Upload Failed", errMsg || "Could not upload the file. Please check your connection and try again.");
       }
     } finally {
       abortControllerRef.current = null;
