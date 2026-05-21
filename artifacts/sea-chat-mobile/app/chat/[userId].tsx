@@ -635,7 +635,7 @@ const MessageBubble = React.memo(function MessageBubble({
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, width: tileSize * cols + (cols - 1) * 4 }}>
               {urls.map((u, i) => (
                 <Pressable key={i} onPress={() => setFullscreen(true)} onLongPress={onLongPress}>
-                  <Image source={{ uri: u }} style={{ width: tileSize, height: tileSize, borderRadius: 8 }} contentFit="cover" />
+                  <Image source={{ uri: u }} style={{ width: tileSize, height: tileSize, borderRadius: 8 }} contentFit="cover" cachePolicy="memory-disk" transition={120} />
                 </Pressable>
               ))}
             </View>
@@ -660,7 +660,7 @@ const MessageBubble = React.memo(function MessageBubble({
                 <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}>
                   {urls.map((u, i) => (
                     <View key={i} style={{ width: screenW, height: screenH, justifyContent: "center", alignItems: "center" }}>
-                      <Image source={{ uri: u }} style={{ width: screenW, height: screenH * 0.85 }} contentFit="contain" />
+                      <Image source={{ uri: u }} style={{ width: screenW, height: screenH * 0.85 }} contentFit="contain" cachePolicy="memory-disk" transition={150} />
                     </View>
                   ))}
                 </ScrollView>
@@ -679,7 +679,7 @@ const MessageBubble = React.memo(function MessageBubble({
             delayLongPress={250}
           >
             {ReplyQuote}
-            <Image source={{ uri: mediaUrl }} style={styles.msgImage} contentFit="cover" />
+            <Image source={{ uri: mediaUrl }} style={styles.msgImage} contentFit="cover" cachePolicy="memory-disk" transition={120} />
             <View style={styles.timeTick}>
               <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, { marginTop: 4 }]}>
                 {formatTime(msg.timestamp)}
@@ -704,7 +704,7 @@ const MessageBubble = React.memo(function MessageBubble({
                 minimumZoomScale={1}
                 contentContainerStyle={{ flex: 1, justifyContent: "center", alignItems: "center" }}
               >
-                <Image source={{ uri: mediaUrl }} style={{ width: screenW, height: screenH * 0.85 }} contentFit="contain" />
+                <Image source={{ uri: mediaUrl }} style={{ width: screenW, height: screenH * 0.85 }} contentFit="contain" cachePolicy="memory-disk" transition={150} />
               </ScrollView>
             </View>
           </Modal>
@@ -1744,67 +1744,68 @@ export default function ChatScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#EEF0F8" },
+  container: { flex: 1, backgroundColor: "#ECE5DD" },
   flex: { flex: 1 },
-  header: { paddingHorizontal: 16, paddingBottom: 14 },
-  headerRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  header: { paddingHorizontal: 14, paddingBottom: 12, elevation: 4, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4 },
+  headerRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   backBtn: {
-    width: 36, height: 36, borderRadius: 18,
-    backgroundColor: "rgba(255,255,255,0.15)", alignItems: "center", justifyContent: "center",
+    width: 34, height: 34, borderRadius: 17,
+    alignItems: "center", justifyContent: "center",
   },
   headerAvatar: {
-    width: 40, height: 40, borderRadius: 20,
-    backgroundColor: "rgba(255,255,255,0.25)", alignItems: "center", justifyContent: "center",
+    width: 38, height: 38, borderRadius: 19,
+    backgroundColor: "rgba(255,255,255,0.22)", alignItems: "center", justifyContent: "center",
+    borderWidth: 1.5, borderColor: "rgba(255,255,255,0.3)",
   },
-  headerAvatarText: { fontFamily: "Inter_700Bold", fontSize: 15, color: SEA.white },
-  headerInfo: { flex: 1 },
+  headerAvatarText: { fontFamily: "Inter_700Bold", fontSize: 14, color: SEA.white },
+  headerInfo: { flex: 1, marginLeft: 4 },
   headerAppName: { fontFamily: "Inter_400Regular", fontSize: 10, color: "rgba(255,255,255,0.65)", letterSpacing: 0.5, textTransform: "uppercase", marginBottom: 1 },
-  headerName: { fontFamily: "Inter_600SemiBold", fontSize: 15, color: SEA.white },
-  statusRow: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 2 },
+  headerName: { fontFamily: "Inter_600SemiBold", fontSize: 16, color: SEA.white, letterSpacing: 0.2 },
+  statusRow: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 1 },
   statusDot: { width: 7, height: 7, borderRadius: 4 },
-  headerStatus: { fontFamily: "Inter_400Regular", fontSize: 12, color: "rgba(255,255,255,0.7)" },
-  messageList: { paddingHorizontal: 12, paddingTop: 16, paddingBottom: 8, flexGrow: 1, justifyContent: "flex-end" },
+  headerStatus: { fontFamily: "Inter_400Regular", fontSize: 12, color: "rgba(255,255,255,0.75)" },
+  messageList: { paddingHorizontal: 8, paddingTop: 10, paddingBottom: 6, flexGrow: 1, justifyContent: "flex-end" },
   sendingBanner: {
     flexDirection: "row", alignItems: "center", gap: 8,
-    backgroundColor: "#EEF0F8", borderTopWidth: 1, borderTopColor: "#CBD5E1",
-    paddingHorizontal: 16, paddingVertical: 8,
+    backgroundColor: "#FFF", borderTopWidth: 1, borderTopColor: "#E2E8F0",
+    paddingHorizontal: 16, paddingVertical: 10,
   },
   sendingBannerText: { fontFamily: "Inter_500Medium", fontSize: 13, color: SEA.navyMid },
   progressBar: {
-    height: 6, backgroundColor: "#CBD5E1", borderRadius: 3, marginTop: 5, overflow: "hidden",
+    height: 5, backgroundColor: "#E2E8F0", borderRadius: 3, marginTop: 5, overflow: "hidden",
   },
   progressFill: {
-    height: 6, backgroundColor: SEA.navyMid, borderRadius: 3,
+    height: 5, backgroundColor: "#22c55e", borderRadius: 3,
   },
-  dateSep: { flexDirection: "row", alignItems: "center", marginVertical: 12, paddingHorizontal: 8 },
-  dateSepLine: { flex: 1, height: 1, backgroundColor: "#CBD5E1" },
-  dateSepText: { fontFamily: "Inter_500Medium", fontSize: 11, color: "#94a3b8", marginHorizontal: 10, textAlign: "center" },
+  dateSep: { flexDirection: "row", alignItems: "center", justifyContent: "center", marginVertical: 12, paddingHorizontal: 8 },
+  dateSepLine: { width: 0, height: 0 },
+  dateSepText: { fontFamily: "Inter_500Medium", fontSize: 11, color: "#54656f", backgroundColor: "rgba(225,245,254,0.92)", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, overflow: "hidden", textAlign: "center" },
   emptyChat: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 60 },
   emptyChatText: { fontFamily: "Inter_600SemiBold", fontSize: 17, color: SEA.textPrimary },
   emptyChatSub: { fontFamily: "Inter_400Regular", fontSize: 14, color: SEA.textSecondary },
-  bubbleRow: { flexDirection: "row", marginVertical: 3, alignItems: "flex-end" },
+  bubbleRow: { flexDirection: "row", marginVertical: 2, alignItems: "flex-end", paddingHorizontal: 2 },
   bubbleRowMine: { justifyContent: "flex-end" },
   bubble: {
-    maxWidth: "75%", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10,
+    maxWidth: "78%", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7,
     shadowColor: "#000", shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06, shadowRadius: 4, elevation: 2,
+    shadowOpacity: 0.13, shadowRadius: 1.5, elevation: 1,
   },
-  bubbleMedia: { paddingHorizontal: 8, paddingVertical: 8 },
-  pdfBubble: { paddingVertical: 12, minWidth: 200 },
-  bubbleMine: { backgroundColor: SEA.navyMid, borderBottomRightRadius: 4 },
-  bubbleTheirs: { backgroundColor: SEA.white, borderBottomLeftRadius: 4 },
-  bubbleText: { fontFamily: "Inter_400Regular", fontSize: 15, lineHeight: 22 },
-  bubbleTextMine: { color: SEA.white },
-  bubbleTextTheirs: { color: SEA.textPrimary },
-  timeTick: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", marginTop: 4 },
-  bubbleTime: { fontFamily: "Inter_400Regular", fontSize: 11 },
-  bubbleTimeMine: { color: "rgba(255,255,255,0.6)" },
-  bubbleTimeTheirs: { color: SEA.textLight },
-  msgImage: { width: 200, height: 200, borderRadius: 12 },
+  bubbleMedia: { paddingHorizontal: 4, paddingVertical: 4 },
+  pdfBubble: { paddingVertical: 10, minWidth: 220 },
+  bubbleMine: { backgroundColor: "#D9FDD3", borderTopRightRadius: 4 },
+  bubbleTheirs: { backgroundColor: SEA.white, borderTopLeftRadius: 4 },
+  bubbleText: { fontFamily: "Inter_400Regular", fontSize: 15, lineHeight: 21 },
+  bubbleTextMine: { color: "#111B21" },
+  bubbleTextTheirs: { color: "#111B21" },
+  timeTick: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", marginTop: 2, gap: 3 },
+  bubbleTime: { fontFamily: "Inter_400Regular", fontSize: 10.5 },
+  bubbleTimeMine: { color: "#667781" },
+  bubbleTimeTheirs: { color: "#667781" },
+  msgImage: { width: 230, height: 230, borderRadius: 8 },
   videoThumb: {
-    width: 200, height: 140, borderRadius: 10,
-    backgroundColor: "#1A1A2E", alignItems: "center", justifyContent: "center",
-    marginBottom: 8, overflow: "hidden",
+    width: 230, height: 160, borderRadius: 8,
+    backgroundColor: "#0b141a", alignItems: "center", justifyContent: "center",
+    marginBottom: 6, overflow: "hidden",
   },
   videoPlayOverlay: {
     position: "absolute", alignItems: "center", justifyContent: "center",
@@ -1824,22 +1825,24 @@ const styles = StyleSheet.create({
   voiceLabel: { fontFamily: "Inter_400Regular", fontSize: 12 },
   inputBar: {
     flexDirection: "row", alignItems: "flex-end",
-    paddingHorizontal: 12, paddingTop: 10,
-    backgroundColor: SEA.white, borderTopWidth: 1, borderTopColor: SEA.border, gap: 8,
+    paddingHorizontal: 8, paddingTop: 8, paddingBottom: 4,
+    backgroundColor: "transparent", gap: 6,
   },
   actionBtn: {
-    width: 38, height: 38, borderRadius: 19, backgroundColor: SEA.inputBg,
-    alignItems: "center", justifyContent: "center", marginBottom: 2,
+    width: 40, height: 40, borderRadius: 20, backgroundColor: "transparent",
+    alignItems: "center", justifyContent: "center", marginBottom: 4,
   },
   textInputWrap: {
-    flex: 1, backgroundColor: SEA.inputBg, borderRadius: 20,
-    paddingHorizontal: 14, paddingVertical: Platform.OS === "ios" ? 10 : 6,
-    borderWidth: 1, borderColor: SEA.border, maxHeight: 120, justifyContent: "center",
+    flex: 1, backgroundColor: "#FFFFFF", borderRadius: 24,
+    paddingHorizontal: 16, paddingVertical: Platform.OS === "ios" ? 10 : 6,
+    maxHeight: 120, justifyContent: "center",
+    shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.1, shadowRadius: 1, elevation: 1,
   },
-  textInput: { fontFamily: "Inter_400Regular", fontSize: 15, color: SEA.textPrimary, maxHeight: 100, padding: 0 },
+  textInput: { fontFamily: "Inter_400Regular", fontSize: 15.5, color: "#111B21", maxHeight: 100, padding: 0 },
   sendBtn: {
-    width: 42, height: 42, borderRadius: 21, backgroundColor: SEA.navyMid,
-    alignItems: "center", justifyContent: "center", marginBottom: 2,
+    width: 46, height: 46, borderRadius: 23, backgroundColor: "#1e40af",
+    alignItems: "center", justifyContent: "center", marginBottom: 1,
+    shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.2, shadowRadius: 3, elevation: 3,
   },
   downloadOverlay: {
     position: "absolute", width: 26, height: 26, borderRadius: 13,
