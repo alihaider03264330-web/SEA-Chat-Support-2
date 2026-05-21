@@ -491,10 +491,6 @@ export default function AdminDashboard() {
 
   const partnerCandidates = useMemo(() => {
     if (!selectedContactUser) return [] as User[];
-    const oppositeRole =
-      selectedContactUser.role === "tutor" ? "student"
-      : selectedContactUser.role === "student" ? "tutor"
-      : null;
     const q = pickerSearch.trim().toLowerCase();
     const filtered = users.filter(u => {
       if (u.id === selectedContactUser.id) return false;
@@ -506,13 +502,8 @@ export default function AdminDashboard() {
       }
       return true;
     });
-    // Stable sort: opposite-role first, then by name
-    filtered.sort((a, b) => {
-      const ap = oppositeRole ? (a.role === oppositeRole ? 0 : 1) : 0;
-      const bp = oppositeRole ? (b.role === oppositeRole ? 0 : 1) : 0;
-      if (ap !== bp) return ap - bp;
-      return (a.displayName || "").localeCompare(b.displayName || "");
-    });
+    // Sort purely alphabetically — admin has full control, no role bias.
+    filtered.sort((a, b) => (a.displayName || "").localeCompare(b.displayName || ""));
     return filtered;
   }, [users, selectedContactUser, linkedIdsForSelected, pickerShowAll, pickerSearch]);
 
@@ -610,7 +601,7 @@ export default function AdminDashboard() {
   }
 
   return (
-    <View style={[styles.container, { paddingTop: 0 }]}>
+    <View style={[styles.container, { paddingTop: 0, paddingLeft: insets.left, paddingRight: insets.right }]}>
       <LinearGradient
         colors={["#0b1e3d", "#1e3a8a", "#1e40af"]}
         start={{ x: 0, y: 0 }}
@@ -700,7 +691,7 @@ export default function AdminDashboard() {
               {!selectedContactUser ? (
                 <>
                   <Text style={[styles.sectionTitle, { marginBottom: 4 }]}>Manage chat assignments</Text>
-                  <Text style={styles.hint}>Pick a tutor to assign students. Only assigned pairs can chat.</Text>
+                  <Text style={styles.hint}>Pick any user, then assign any other user(s). Tutor↔tutor, student↔student, or mixed — all allowed. Only assigned pairs can chat.</Text>
                   <View style={styles.filterRow}>
                     {(["tutor", "student", "all"] as const).map(rf => {
                       const active = contactRoleFilter === rf;
@@ -717,10 +708,7 @@ export default function AdminDashboard() {
                     .filter(u => contactRoleFilter === "all" ? true : u.role === contactRoleFilter)
                     .map(u => {
                       const count = assignments.filter(x => x.a === u.id || x.b === u.id).length;
-                      const assignLabel =
-                        u.role === "tutor" ? `${count} student${count === 1 ? "" : "s"}`
-                        : u.role === "student" ? `${count} tutor${count === 1 ? "" : "s"}`
-                        : `${count} contact${count === 1 ? "" : "s"}`;
+                      const assignLabel = `${count} contact${count === 1 ? "" : "s"}`;
                       return (
                         <Pressable key={u.uid} style={styles.card} onPress={() => setSelectedContactUser(u)}>
                           <View style={{ marginRight: 12 }}>
@@ -747,25 +735,17 @@ export default function AdminDashboard() {
                     <Pressable onPress={() => setSelectedContactUser(null)} style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
                       <Feather name="arrow-left" size={16} color="#60a5fa" />
                       <Text style={styles.sectionTitle} numberOfLines={1}>
-                        {selectedContactUser.displayName}
-                        {selectedContactUser.role === "tutor" ? "'s students" : selectedContactUser.role === "student" ? "'s tutors" : "'s contacts"}
-                        {" "}({selectedUserAssignments.length})
+                        {selectedContactUser.displayName}'s contacts ({selectedUserAssignments.length})
                       </Text>
                     </Pressable>
                     <Pressable style={styles.addBtn} onPress={() => setShowPickPartner(true)}>
                       <Feather name="plus" size={14} color="#fff" />
-                      <Text style={styles.addBtnText}>
-                        {selectedContactUser.role === "tutor" ? "Add Student" : selectedContactUser.role === "student" ? "Add Tutor" : "Assign"}
-                      </Text>
+                      <Text style={styles.addBtnText}>Assign User</Text>
                     </Pressable>
                   </View>
                   {selectedUserAssignments.length === 0 ? (
                     <Text style={styles.emptyText}>
-                      {selectedContactUser.role === "tutor"
-                        ? "No students assigned yet. Tap \"Add Student\" to assign one."
-                        : selectedContactUser.role === "student"
-                          ? "No tutors assigned yet. Tap \"Add Tutor\" to assign one."
-                          : "No contacts assigned yet."}
+                      No contacts assigned yet. Tap "Assign User" to pick any tutor or student.
                     </Text>
                   ) : (
                     selectedUserAssignments.map(asn => {
@@ -866,7 +846,7 @@ export default function AdminDashboard() {
         animationType="slide"
         onRequestClose={() => { setShowPickPartner(false); setPickerSearch(""); setPickerShowAll(false); }}
       >
-        <View style={[styles.container, { paddingTop: insets.top }]}>
+        <View style={[styles.container, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
           <LinearGradient
             colors={["#0b1e3d", "#1e3a8a", "#1e40af"]}
             start={{ x: 0, y: 0 }}
@@ -881,7 +861,7 @@ export default function AdminDashboard() {
             </Pressable>
             <View style={{ flex: 1 }}>
               <Text style={{ fontFamily: "Inter_700Bold", fontSize: 16, color: "#fff" }}>
-                {selectedContactUser?.role === "tutor" ? "Assign students" : selectedContactUser?.role === "student" ? "Assign tutors" : "Assign contact"}
+                Assign users
               </Text>
               <Text style={{ fontFamily: "Inter_400Regular", fontSize: 12, color: "rgba(255,255,255,0.7)", marginTop: 2 }} numberOfLines={1}>
                 to {selectedContactUser?.displayName ?? ""}
