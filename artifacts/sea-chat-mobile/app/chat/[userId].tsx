@@ -192,19 +192,33 @@ function formatDateLabel(d: Date): string {
 
 type ListItem = { kind: "msg"; msg: Message } | { kind: "sep"; label: string; key: string };
 
-function SeenTick({ isSeen, isMine }: { isSeen: boolean; isMine: boolean }) {
+// WhatsApp-style ticks:
+//   • Single grey ✓     → message sent locally but NOT yet delivered to server
+//                          (offline / no network / write still in flight)
+//   • Double grey ✓✓    → delivered to server (other device will receive it)
+//   • Double blue  ✓✓    → seen by the recipient
+function SeenTick({
+  isSeen,
+  isMine,
+  isPending,
+}: {
+  isSeen: boolean;
+  isMine: boolean;
+  isPending: boolean;
+}) {
   if (!isMine) return null;
-  if (isSeen) {
+  if (isPending) {
     return (
       <View style={tickStyles.wrap}>
-        <Feather name="check" size={12} color="#4FC3F7" style={tickStyles.tick1} />
-        <Feather name="check" size={12} color="#4FC3F7" style={tickStyles.tick2} />
+        <Feather name="check" size={13} color="#94a3b8" />
       </View>
     );
   }
+  const color = isSeen ? "#4FC3F7" : "#94a3b8";
   return (
     <View style={tickStyles.wrap}>
-      <Feather name="check" size={12} color="rgba(255,255,255,0.6)" />
+      <Feather name="check" size={13} color={color} style={tickStyles.tick1} />
+      <Feather name="check" size={13} color={color} style={tickStyles.tick2} />
     </View>
   );
 }
@@ -374,6 +388,7 @@ function SwipeToReply({ children, onReply }: { children: React.ReactNode; onRepl
 const MessageBubble = React.memo(function MessageBubble({
   msg,
   isMine,
+  isPending,
   onLongPress,
   onReplyPress,
   myId,
@@ -381,6 +396,7 @@ const MessageBubble = React.memo(function MessageBubble({
 }: {
   msg: Message;
   isMine: boolean;
+  isPending: boolean;
   apiBase: string;
   onLongPress?: () => void;
   onReplyPress?: (replyId: string) => void;
@@ -550,8 +566,8 @@ const MessageBubble = React.memo(function MessageBubble({
       onPress={() => onReplyPress?.(msg.replyTo!.id)}
       style={{
         borderLeftWidth: 3,
-        borderLeftColor: isMine ? "rgba(255,255,255,0.7)" : SEA.navyMid,
-        backgroundColor: isMine ? "rgba(255,255,255,0.12)" : "rgba(26,35,126,0.06)",
+        borderLeftColor: isMine ? "#1e7e4a" : SEA.navyMid,
+        backgroundColor: isMine ? "rgba(7, 94, 84, 0.10)" : "rgba(26,35,126,0.06)",
         paddingHorizontal: 8,
         paddingVertical: 6,
         borderRadius: 6,
@@ -563,7 +579,7 @@ const MessageBubble = React.memo(function MessageBubble({
         style={{
           fontSize: 11,
           fontFamily: "Inter_600SemiBold",
-          color: isMine ? "rgba(255,255,255,0.9)" : SEA.navyMid,
+          color: isMine ? "#075E54" : SEA.navyMid,
         }}
       >
         {msg.replyTo.sender === myId ? "You" : (otherName || "Reply")}
@@ -573,7 +589,7 @@ const MessageBubble = React.memo(function MessageBubble({
         style={{
           fontSize: 12,
           fontFamily: "Inter_400Regular",
-          color: isMine ? "rgba(255,255,255,0.85)" : SEA.textSecondary,
+          color: isMine ? "#3b4a52" : SEA.textSecondary,
           marginTop: 1,
         }}
       >
@@ -600,7 +616,7 @@ const MessageBubble = React.memo(function MessageBubble({
             linkColor={linkColor}
           />
           {wasCensored && (
-            <Text style={{ fontSize: 10, color: isMine ? "rgba(255,255,255,0.55)" : "#94a3b8", fontFamily: "Inter_400Regular", marginTop: 2 }}>
+            <Text style={{ fontSize: 10, color: isMine ? "#5a6b73" : "#94a3b8", fontFamily: "Inter_400Regular", marginTop: 2 }}>
               Contact info is not allowed
             </Text>
           )}
@@ -613,7 +629,7 @@ const MessageBubble = React.memo(function MessageBubble({
             <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
               {formatTime(msg.timestamp)}
             </Text>
-            <SeenTick isSeen={msg.isSeen} isMine={isMine} />
+            <SeenTick isSeen={msg.isSeen} isMine={isMine} isPending={isPending} />
           </View>
         </Pressable>
         );
@@ -650,7 +666,7 @@ const MessageBubble = React.memo(function MessageBubble({
               <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
                 {formatTime(msg.timestamp)}
               </Text>
-              <SeenTick isSeen={msg.isSeen} isMine={isMine} />
+              <SeenTick isSeen={msg.isSeen} isMine={isMine} isPending={isPending} />
             </View>
             <Modal visible={fullscreen} transparent animationType="fade" onRequestClose={() => setFullscreen(false)}>
               <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.97)" }}>
@@ -684,7 +700,7 @@ const MessageBubble = React.memo(function MessageBubble({
               <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, { marginTop: 4 }]}>
                 {formatTime(msg.timestamp)}
               </Text>
-              <SeenTick isSeen={msg.isSeen} isMine={isMine} />
+              <SeenTick isSeen={msg.isSeen} isMine={isMine} isPending={isPending} />
             </View>
           </Pressable>
           <Modal visible={fullscreen} transparent animationType="fade" onRequestClose={() => setFullscreen(false)}>
@@ -762,7 +778,7 @@ const MessageBubble = React.memo(function MessageBubble({
             <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
               {formatTime(msg.timestamp)}
             </Text>
-            <SeenTick isSeen={msg.isSeen} isMine={isMine} />
+            <SeenTick isSeen={msg.isSeen} isMine={isMine} isPending={isPending} />
           </View>
         </Pressable>
       )}
@@ -816,7 +832,7 @@ const MessageBubble = React.memo(function MessageBubble({
             <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
               {formatTime(msg.timestamp)}
             </Text>
-            <SeenTick isSeen={msg.isSeen} isMine={isMine} />
+            <SeenTick isSeen={msg.isSeen} isMine={isMine} isPending={isPending} />
           </View>
         </Pressable>
       )}
@@ -858,7 +874,7 @@ const MessageBubble = React.memo(function MessageBubble({
             <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
               {formatTime(msg.timestamp)}
             </Text>
-            <SeenTick isSeen={msg.isSeen} isMine={isMine} />
+            <SeenTick isSeen={msg.isSeen} isMine={isMine} isPending={isPending} />
           </View>
         </Pressable>
       )}
@@ -877,6 +893,45 @@ export default function ChatScreen() {
   const [sendingType, setSendingType] = useState<"image" | "pdf" | "voice" | "video" | null>(null);
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
   const [connected, setConnected] = useState(false);
+  // Message IDs that have been pushed locally but not yet acked by the
+  // Firebase server. Shown with a single grey tick (WhatsApp-style).
+  const [pendingMsgIds, setPendingMsgIds] = useState<Set<string>>(new Set());
+
+  const markPending = useCallback((id: string) => {
+    setPendingMsgIds((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }, []);
+
+  const clearPending = useCallback((id: string) => {
+    setPendingMsgIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+
+  // Track a Firebase push() ThenableReference: add its id to pending and
+  // clear when the server acks the write (or it fails).
+  const trackPush = useCallback(
+    (thenable: { key: string | null; then: (cb: () => void) => Promise<void> | { catch: (cb: (e: unknown) => void) => void } }) => {
+      const id = thenable.key;
+      if (!id) return;
+      markPending(id);
+      try {
+        const p = thenable.then(() => clearPending(id));
+        if (p && typeof (p as Promise<void>).catch === "function") {
+          (p as Promise<void>).catch(() => clearPending(id));
+        }
+      } catch {
+        clearPending(id);
+      }
+    },
+    [markPending, clearPending],
+  );
   const [recording, setRecording] = useState<Audio.Recording | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [otherUserPresence, setOtherUserPresence] = useState<PresenceData | null>(null);
@@ -1206,11 +1261,15 @@ export default function ChatScreen() {
       };
       if (currentReply) fbPayload.replyTo = currentReply;
 
-      // 1. Write to Firebase Realtime Database for live delivery
-      const newMsgRef = await push(ref(rtdb, `/chats/${chatId}/messages`), fbPayload);
+      // 1. Write to Firebase Realtime Database for live delivery.
+      //    push() returns synchronously with a key (.key) and a thenable
+      //    that resolves when the server acks. We use that to flip the tick
+      //    from single-grey (pending) → double-grey (delivered).
+      const newMsgRef = push(ref(rtdb, `/chats/${chatId}/messages`), fbPayload);
+      trackPush(newMsgRef);
 
       // 2. Call existing API for push notification + admin panel record
-      void 0;
+      void newMsgRef;
 
       inputRef.current?.focus();
     } catch {
@@ -1265,7 +1324,7 @@ export default function ChatScreen() {
       };
       if (currentReply) fbBody.replyTo = currentReply;
 
-      await push(ref(rtdb, `/chats/${chatId}/messages`), fbBody);
+      trackPush(push(ref(rtdb, `/chats/${chatId}/messages`), fbBody));
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : "";
       const isCancelled = errMsg.includes("cancelled") || errMsg.includes("aborted");
@@ -1355,7 +1414,7 @@ export default function ChatScreen() {
       };
       if (currentReply) fbImagesBody.replyTo = currentReply;
 
-      await push(ref(rtdb, `/chats/${chatId}/messages`), fbImagesBody);
+      trackPush(push(ref(rtdb, `/chats/${chatId}/messages`), fbImagesBody));
     } catch (err) {
       Alert.alert("Upload Failed", err instanceof Error ? err.message : "Could not send images.");
     } finally {
@@ -1485,6 +1544,7 @@ export default function ChatScreen() {
         <MessageBubble
           msg={item.msg}
           isMine={isMine(item.msg)}
+          isPending={isMine(item.msg) && pendingMsgIds.has(item.msg.id)}
           apiBase={apiBase}
           onLongPress={() => setActionMsg(item.msg)}
           onReplyPress={scrollToMessage}
@@ -1493,7 +1553,7 @@ export default function ChatScreen() {
         />
       </SwipeToReply>
     ),
-  [isMine, apiBase, scrollToMessage, startReply, user?.id, userName]);
+  [isMine, apiBase, scrollToMessage, startReply, user?.id, userName, pendingMsgIds]);
 
   useEffect(() => { listItemsRef.current = listItems; }, [listItems]);
 
