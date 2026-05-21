@@ -422,10 +422,22 @@ const MessageBubble = React.memo(function MessageBubble({
   const [fullscreen, setFullscreen] = useState(false);
   const soundRef = useRef<Audio.Sound | null>(null);
   const { width: screenW, height: screenH } = useWindowDimensions();
-  // Pull active font scale so the 3-dot menu's Small/Medium/Large selector
-  // actually re-sizes message text. React.memo still works — context update
-  // forces re-render of subscribed components.
-  const { scale: scaleFont } = useTheme();
+  // Pull active font scale + palette so the 3-dot menu's Small/Medium/Large
+  // selector resizes message text and dark mode actually re-skins bubbles.
+  // React.memo still works — context update forces re-render of subscribers.
+  const { scale: scaleFont, colors: themeColors, mode: themeMode } = useTheme();
+  const isDark = themeMode === "dark";
+  // In dark mode, override the StyleSheet's light bubble bg/text via inline
+  // styles. Light mode keeps the WhatsApp-style green/white bubbles + black text.
+  const bubbleBgOverride = isDark
+    ? { backgroundColor: isMine ? themeColors.bubbleMine : themeColors.bubbleTheirs }
+    : null;
+  const bubbleTextOverride = isDark
+    ? { color: isMine ? themeColors.bubbleMineText : themeColors.bubbleTheirsText }
+    : null;
+  const bubbleTimeOverride = isDark
+    ? { color: themeColors.textMuted }
+    : null;
 
   const audioModeSetRef = useRef(false);
 
@@ -623,7 +635,7 @@ const MessageBubble = React.memo(function MessageBubble({
         <Pressable
           onLongPress={onLongPress}
           delayLongPress={250}
-          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}
+          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, bubbleBgOverride]}
         >
           {ReplyQuote}
           <LinkifiedText
@@ -632,6 +644,7 @@ const MessageBubble = React.memo(function MessageBubble({
               styles.bubbleText,
               isMine ? styles.bubbleTextMine : styles.bubbleTextTheirs,
               { fontSize: scaleFont(15), lineHeight: scaleFont(21) },
+              bubbleTextOverride,
             ]}
             linkColor={linkColor}
           />
@@ -642,11 +655,11 @@ const MessageBubble = React.memo(function MessageBubble({
           )}
           <View style={styles.timeTick}>
             {msg.edited && (
-              <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, { fontStyle: "italic", marginRight: 4 }]}>
+              <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, bubbleTimeOverride, { fontStyle: "italic", marginRight: 4 }]}>
                 edited
               </Text>
             )}
-            <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
+            <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, bubbleTimeOverride]}>
               {formatTime(msg.timestamp)}
             </Text>
             <SeenTick isSeen={msg.isSeen} isMine={isMine} isPending={isPending} />
@@ -665,7 +678,7 @@ const MessageBubble = React.memo(function MessageBubble({
           <Pressable
             onLongPress={onLongPress}
             delayLongPress={250}
-            style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, { padding: 6 }]}
+            style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, bubbleBgOverride, { padding: 6 }]}
           >
             {ReplyQuote && <View style={{ paddingHorizontal: 2 }}>{ReplyQuote}</View>}
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, width: tileSize * cols + (cols - 1) * 4 }}>
@@ -682,12 +695,13 @@ const MessageBubble = React.memo(function MessageBubble({
                   styles.bubbleText,
                   isMine ? styles.bubbleTextMine : styles.bubbleTextTheirs,
                   { paddingHorizontal: 6, paddingTop: 6, fontSize: scaleFont(15), lineHeight: scaleFont(21) },
+                  bubbleTextOverride,
                 ]}
                 linkColor={isMine ? "#BBDEFB" : "#1A237E"}
               />
             ) : null}
             <View style={[styles.timeTick, { paddingRight: 6 }]}>
-              <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
+              <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, bubbleTimeOverride]}>
                 {formatTime(msg.timestamp)}
               </Text>
               <SeenTick isSeen={msg.isSeen} isMine={isMine} isPending={isPending} />
@@ -713,7 +727,7 @@ const MessageBubble = React.memo(function MessageBubble({
       {msg.type === "image" && (
         <>
           <Pressable
-            style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia]}
+            style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia, bubbleBgOverride]}
             onPress={() => setFullscreen(true)}
             onLongPress={onLongPress}
             delayLongPress={250}
@@ -721,7 +735,7 @@ const MessageBubble = React.memo(function MessageBubble({
             {ReplyQuote}
             <Image source={{ uri: mediaUrl }} style={styles.msgImage} contentFit="cover" cachePolicy="memory-disk" transition={120} />
             <View style={styles.timeTick}>
-              <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, { marginTop: 4 }]}>
+              <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, bubbleTimeOverride, { marginTop: 4 }]}>
                 {formatTime(msg.timestamp)}
               </Text>
               <SeenTick isSeen={msg.isSeen} isMine={isMine} isPending={isPending} />
@@ -757,7 +771,7 @@ const MessageBubble = React.memo(function MessageBubble({
           onLongPress={onLongPress}
           delayLongPress={250}
           disabled={downloading}
-          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.pdfBubble]}
+          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.pdfBubble, bubbleBgOverride]}
         >
           {ReplyQuote}
           <View style={styles.pdfRow}>
@@ -823,7 +837,7 @@ const MessageBubble = React.memo(function MessageBubble({
             </View>
           </View>
           <View style={styles.timeTick}>
-            <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
+            <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, bubbleTimeOverride]}>
               {formatTime(msg.timestamp)}
             </Text>
             <SeenTick isSeen={msg.isSeen} isMine={isMine} isPending={isPending} />
@@ -835,7 +849,7 @@ const MessageBubble = React.memo(function MessageBubble({
         <Pressable
           onLongPress={onLongPress}
           delayLongPress={250}
-          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia]}
+          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, styles.bubbleMedia, bubbleBgOverride]}
         >
           {ReplyQuote}
           <Pressable onPress={() => handleDownload("video")} onLongPress={onLongPress} delayLongPress={250} disabled={downloading}>
@@ -877,7 +891,7 @@ const MessageBubble = React.memo(function MessageBubble({
             </View>
           </View>
           <View style={styles.timeTick}>
-            <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
+            <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, bubbleTimeOverride]}>
               {formatTime(msg.timestamp)}
             </Text>
             <SeenTick isSeen={msg.isSeen} isMine={isMine} isPending={isPending} />
@@ -889,7 +903,7 @@ const MessageBubble = React.memo(function MessageBubble({
         <Pressable
           onLongPress={onLongPress}
           delayLongPress={250}
-          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}
+          style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, bubbleBgOverride]}
         >
           {ReplyQuote}
           <Pressable onPress={playVoice} style={styles.voiceRow} disabled={loadingVoice}>
@@ -919,7 +933,7 @@ const MessageBubble = React.memo(function MessageBubble({
             </Text>
           </Pressable>
           <View style={styles.timeTick}>
-            <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs]}>
+            <Text style={[styles.bubbleTime, isMine ? styles.bubbleTimeMine : styles.bubbleTimeTheirs, bubbleTimeOverride]}>
               {formatTime(msg.timestamp)}
             </Text>
             <SeenTick isSeen={msg.isSeen} isMine={isMine} isPending={isPending} />
@@ -2060,12 +2074,14 @@ const styles = StyleSheet.create({
   bubbleMine: { backgroundColor: "#D9FDD3", borderTopRightRadius: 4 },
   bubbleTheirs: { backgroundColor: SEA.white, borderTopLeftRadius: 4 },
   bubbleText: { fontFamily: "Inter_400Regular", fontSize: 15, lineHeight: 21 },
-  bubbleTextMine: { color: "#111B21" },
-  bubbleTextTheirs: { color: "#111B21" },
+  // Solid near-black for crisp contrast on the light-green/white bubble bgs.
+  // In dark mode these are overridden inline from themeColors.bubbleMineText/TheirsText.
+  bubbleTextMine: { color: "#000000" },
+  bubbleTextTheirs: { color: "#000000" },
   timeTick: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", marginTop: 2, gap: 3 },
   bubbleTime: { fontFamily: "Inter_400Regular", fontSize: 10.5 },
-  bubbleTimeMine: { color: "#667781" },
-  bubbleTimeTheirs: { color: "#667781" },
+  bubbleTimeMine: { color: "#3D4A57" },
+  bubbleTimeTheirs: { color: "#3D4A57" },
   msgImage: { width: 230, height: 230, borderRadius: 8 },
   videoThumb: {
     width: 230, height: 160, borderRadius: 8,

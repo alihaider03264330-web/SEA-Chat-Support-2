@@ -1,0 +1,22 @@
+Please implement the following updates and fixes to make the app fully professional, optimizing both the backend functionality and the UI/UX based on the latest screenshots.
+
+1. Revamp the "Assign" System (Full Many-to-Many Connection UI):
+   - The current incremental student picker/tutor assignment interface is restricted. Please completely overhaul it.
+   - The Admin "Assign" screen must display a unified view or dual-list structure containing all registered Tutors and all registered Students simultaneously.
+   - Admin should be able to select any Tutor and then multi-select several Students to connect them instantly. 
+   - Ensure the database logic fully supports a robust many-to-many relationship: an Admin must be able to assign multiple students to a single tutor, and conversely, assign the same student to multiple different tutors. 
+   - Selection state should toggle smoothly, updating the relational arrays or mapping subcollections in Firestore.
+
+2. Fix Text Visibility in Chat Bubbles (Light Mode Contrast):
+   - In Light Mode, the text color inside incoming/outgoing chat bubbles is rendering as white or low-contrast light grey, making it completely unreadable against light backgrounds.
+   - Change the text color configuration so that in Light Mode, all chat message text, timestamps, and labels inside the bubbles are solid, crisp dark black (#000000 or #1A1A1A) for optimal readability.
+
+3. Complete 3-Dots Premium Kebab Menu (Dynamic Themes & Sizing):
+   - Build out the 3-dots top header menu into a fully operational, premium settings dropdown.
+   - Implement a complete "Dark Mode / Light Mode" toggle. The Dark Mode must look professional, transforming the interface into a deep night-black theme (using clean slate/dark color variables), while Light Mode retains high contrast. Ensure this theme context wraps the entire application dynamically.
+   - Implement a fully working "Font Size Selector" (Small, Medium, Large) inside this menu that instantly adjusts the text rendering across chat screens and logs to improve accessibility.
+
+4. Professional Background Uploading & Large File Optimization:
+   - File/PDF sending is currently extremely slow, fails on large payloads, and kills the upload progress completely if the app is closed or minimized.
+   - Optimize the Firebase Storage upload pipeline. Implement or configure a proper background upload task (using Expo TaskManager, expo-background-fetch, or a resilient stream queue depending on the framework architecture) so that file uploads continue executing seamlessly in the background just like WhatsApp.
+   - Ensure large files and PDFs are handled via chunked/resumable storage uploads to prevent timeouts, and update the UI with a real-time progress percentage bar that does not reset unexpectedly.
