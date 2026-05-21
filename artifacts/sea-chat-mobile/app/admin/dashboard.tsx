@@ -321,12 +321,43 @@ export default function AdminDashboard() {
   async function handleDeleteUser(u: User) {
     Alert.alert(
       "Delete User",
-      `Remove ${u.displayName} from the directory?\n\nNote: This removes the user from the app. The Firebase Auth account must be deleted manually from the Firebase Console.`,
+      `Permanently remove ${u.displayName}?\n\nThis deletes:\n• Their profile\n• All chats they're part of\n• All contact assignments\n• Their presence\n\nNote: The Firebase Auth login account must be removed manually from the Firebase Console.`,
       [
         { text: "Cancel", style: "cancel" },
         { text: "Delete", style: "destructive", onPress: async () => {
           try {
+            // 1. Remove all contactAssignments involving this user
+            const asnSnap = await getDocs(collection(firestore, "contactAssignments"));
+            const asnDeletes: Promise<void>[] = [];
+            asnSnap.forEach((d) => {
+              const data = d.data() as { a?: number; b?: number };
+              if (data.a === u.id || data.b === u.id) {
+                asnDeletes.push(deleteDoc(doc(firestore, "contactAssignments", d.id)));
+              }
+            });
+            await Promise.all(asnDeletes);
+
+            // 2. Remove all chats this user is part of
+            const chatsSnap = await get(ref(rtdb, "/chats"));
+            if (chatsSnap.exists()) {
+              const chats = chatsSnap.val() as Record<string, unknown>;
+              const idStr = String(u.id);
+              const chatDeletes: Promise<void>[] = [];
+              for (const chatId of Object.keys(chats)) {
+                const parts = chatId.split("_");
+                if (parts[0] === idStr || parts[1] === idStr) {
+                  chatDeletes.push(remove(ref(rtdb, `/chats/${chatId}`)));
+                }
+              }
+              await Promise.all(chatDeletes);
+            }
+
+            // 3. Remove presence
+            await remove(ref(rtdb, `/presence/${u.id}`)).catch(() => {});
+
+            // 4. Finally, remove the Firestore user profile
             await deleteDoc(doc(firestore, "users", u.uid));
+
             load();
           } catch (e: unknown) { Alert.alert("Error", e instanceof Error ? e.message : "Failed"); }
         }},
@@ -446,80 +477,83 @@ export default function AdminDashboard() {
     const isHttpMedia = msg.message.startsWith("http");
     const mediaUrl = msg.message;
     const mediaFileName = msg.fileName || msg.message.split("/").pop() || "file";
+    // Bubble alignment: user1 on the left, user2 on the right (deterministic)
+    const isRight = selectedConvo ? msg.sender === selectedConvo.user2 : false;
+    const bubbleColor = isRight ? "#1e40af" : "#1e293b";
+    const bubbleAlign = isRight ? "flex-end" : "flex-start";
+    const senderName = getDN(msg.sender);
+
     return (
-      <View style={styles.msgCard}>
-        <View style={{ marginRight: 10, paddingTop: 2 }}>
-          <UserAvatar id={msg.sender} name={getDN(msg.sender)} size={34} />
-        </View>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <View style={{ flexDirection: "row", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 4 }}>
-            <Text style={{ color: "#60a5fa", fontFamily: "Inter_600SemiBold", fontSize: 13 }}>{getDN(msg.sender)}</Text>
-            <Text style={{ color: "#475569", fontSize: 11 }}>→</Text>
-            <Text style={{ color: "#34d399", fontFamily: "Inter_600SemiBold", fontSize: 13 }}>{getDN(msg.receiver)}</Text>
-            {msg.type !== "text" && (
-              <View style={styles.typeBadge}>
-                <Text style={styles.typeBadgeText}>
-                  {msg.type === "image" ? "📷" : msg.type === "voice" ? "🎤" : msg.type === "pdf" ? "📄" : msg.type === "video" ? "🎥" : msg.type}
-                </Text>
+      <View style={{ flexDirection: "row", justifyContent: bubbleAlign, marginBottom: 10, paddingHorizontal: 4 }}>
+        {!isRight && (
+          <View style={{ marginRight: 8, paddingTop: 2 }}>
+            <UserAvatar id={msg.sender} name={senderName} size={30} />
+          </View>
+        )}
+        <View style={{ maxWidth: "78%" }}>
+          <View style={[styles.bubble, { backgroundColor: bubbleColor, borderTopLeftRadius: isRight ? 14 : 4, borderTopRightRadius: isRight ? 4 : 14 }]}>
+            <Text style={[styles.bubbleSender, { color: isRight ? "#bfdbfe" : "#60a5fa" }]}>{senderName}</Text>
+            {msg.type === "image" && isHttpMedia ? (
+              <View>
+                <Pressable onPress={() => Linking.openURL(mediaUrl)}>
+                  <Image source={{ uri: mediaUrl }} style={styles.bubbleImage} resizeMode="cover" />
+                </Pressable>
+                <Pressable style={styles.bubbleMediaBtn} onPress={() => downloadMedia(mediaUrl, mediaFileName)}>
+                  <Feather name="download" size={12} color="#fff" />
+                  <Text style={styles.bubbleMediaBtnText}>Download</Text>
+                </Pressable>
               </View>
+            ) : msg.type === "voice" && isHttpMedia ? (
+              <View>
+                <Pressable style={styles.bubbleMediaRow} onPress={() => Linking.openURL(mediaUrl).catch(() => {})}>
+                  <Feather name="mic" size={16} color="#fff" />
+                  <Text style={styles.bubbleMediaText}>Voice Note · Tap to play</Text>
+                </Pressable>
+                <Pressable style={styles.bubbleMediaBtn} onPress={() => downloadMedia(mediaUrl, mediaFileName)}>
+                  <Feather name="download" size={12} color="#fff" />
+                  <Text style={styles.bubbleMediaBtnText}>Download Audio</Text>
+                </Pressable>
+              </View>
+            ) : msg.type === "video" && isHttpMedia ? (
+              <View>
+                <Pressable style={styles.bubbleMediaRow} onPress={() => Linking.openURL(mediaUrl).catch(() => {})}>
+                  <Feather name="video" size={16} color="#fff" />
+                  <Text style={[styles.bubbleMediaText, { flex: 1 }]} numberOfLines={1}>{mediaFileName}</Text>
+                </Pressable>
+                <Pressable style={styles.bubbleMediaBtn} onPress={() => downloadMedia(mediaUrl, mediaFileName)}>
+                  <Feather name="download" size={12} color="#fff" />
+                  <Text style={styles.bubbleMediaBtnText}>Download Video</Text>
+                </Pressable>
+              </View>
+            ) : msg.type === "pdf" && isHttpMedia ? (
+              <View>
+                <Pressable style={styles.bubbleMediaRow} onPress={() => Linking.openURL(mediaUrl).catch(() => {})}>
+                  <Feather name="file-text" size={16} color="#fff" />
+                  <Text style={[styles.bubbleMediaText, { flex: 1 }]} numberOfLines={1}>{msg.fileName || "Document"}</Text>
+                </Pressable>
+                <Pressable style={styles.bubbleMediaBtn} onPress={() => downloadMedia(mediaUrl, msg.fileName || "document.pdf")}>
+                  <Feather name="download" size={12} color="#fff" />
+                  <Text style={styles.bubbleMediaBtnText}>Download PDF</Text>
+                </Pressable>
+              </View>
+            ) : msg.type !== "text" ? (
+              <Text style={[styles.bubbleText, { fontStyle: "italic", opacity: 0.7 }]}>[{msg.type} — media unavailable]</Text>
+            ) : (
+              <Text style={styles.bubbleText}>{msg.message}</Text>
             )}
           </View>
-          {msg.type === "image" && isHttpMedia ? (
-            <View>
-              <Pressable onPress={() => Linking.openURL(mediaUrl)}>
-                <Image source={{ uri: mediaUrl }} style={styles.msgImage} resizeMode="cover" />
-              </Pressable>
-              <Pressable style={styles.adminMediaBtn} onPress={() => downloadMedia(mediaUrl, mediaFileName)}>
-                <Feather name="download" size={13} color="#60a5fa" />
-                <Text style={styles.adminMediaBtnText}>Download Image</Text>
-              </Pressable>
-            </View>
-          ) : msg.type === "voice" && isHttpMedia ? (
-            <View>
-              <Pressable style={styles.mediaBox} onPress={() => Linking.openURL(mediaUrl).catch(() => {})}>
-                <Feather name="mic" size={16} color="#60a5fa" />
-                <Text style={styles.mediaBoxText}>Voice Note</Text>
-                <Feather name="external-link" size={13} color="#475569" />
-              </Pressable>
-              <Pressable style={styles.adminMediaBtn} onPress={() => downloadMedia(mediaUrl, mediaFileName)}>
-                <Feather name="download" size={13} color="#60a5fa" />
-                <Text style={styles.adminMediaBtnText}>Download Audio</Text>
-              </Pressable>
-            </View>
-          ) : msg.type === "video" && isHttpMedia ? (
-            <View>
-              <Pressable style={styles.mediaBox} onPress={() => Linking.openURL(mediaUrl).catch(() => {})}>
-                <Feather name="video" size={16} color="#a78bfa" />
-                <Text style={[styles.mediaBoxText, { flex: 1 }]} numberOfLines={1}>{mediaFileName}</Text>
-                <Feather name="external-link" size={13} color="#475569" />
-              </Pressable>
-              <Pressable style={styles.adminMediaBtn} onPress={() => downloadMedia(mediaUrl, mediaFileName)}>
-                <Feather name="download" size={13} color="#a78bfa" />
-                <Text style={[styles.adminMediaBtnText, { color: "#a78bfa" }]}>Download Video</Text>
-              </Pressable>
-            </View>
-          ) : msg.type === "pdf" && isHttpMedia ? (
-            <View>
-              <Pressable style={styles.mediaBox} onPress={() => Linking.openURL(mediaUrl).catch(() => {})}>
-                <Feather name="file-text" size={16} color="#f59e0b" />
-                <Text style={[styles.mediaBoxText, { flex: 1 }]} numberOfLines={1}>{msg.fileName || "Document"}</Text>
-                <Feather name="external-link" size={13} color="#475569" />
-              </Pressable>
-              <Pressable style={styles.adminMediaBtn} onPress={() => downloadMedia(mediaUrl, msg.fileName || "document.pdf")}>
-                <Feather name="download" size={13} color="#f59e0b" />
-                <Text style={[styles.adminMediaBtnText, { color: "#f59e0b" }]}>Download PDF</Text>
-              </Pressable>
-            </View>
-          ) : msg.type !== "text" ? (
-            <Text style={[styles.msgText, { fontStyle: "italic", color: "#64748b" }]}>[{msg.type} — media unavailable]</Text>
-          ) : (
-            <Text style={styles.msgText} numberOfLines={3}>{msg.message}</Text>
-          )}
-          <Text style={styles.msgTime}>{msg.timestamp ? new Date(msg.timestamp).toLocaleString() : ""}</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 4, justifyContent: isRight ? "flex-end" : "flex-start" }}>
+            <Text style={styles.bubbleTime}>{msg.timestamp ? new Date(msg.timestamp).toLocaleString() : ""}</Text>
+            <Pressable onPress={() => handleDeleteMessage(msg)} hitSlop={8}>
+              <Feather name="trash-2" size={13} color="#f87171" />
+            </Pressable>
+          </View>
         </View>
-        <Pressable onPress={() => handleDeleteMessage(msg)} style={styles.deleteBtn}>
-          <Feather name="trash-2" size={16} color="#f87171" />
-        </Pressable>
+        {isRight && (
+          <View style={{ marginLeft: 8, paddingTop: 2 }}>
+            <UserAvatar id={msg.sender} name={senderName} size={30} />
+          </View>
+        )}
       </View>
     );
   }, [displayNameMap, selectedConvo]);
@@ -828,6 +862,15 @@ const styles = StyleSheet.create({
   mediaBoxText: { fontFamily: "Inter_500Medium", fontSize: 12, color: "#cbd5e1" },
   adminMediaBtn: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 6, alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, backgroundColor: "rgba(59,130,246,0.1)", borderWidth: 1, borderColor: "rgba(59,130,246,0.3)" },
   adminMediaBtnText: { fontFamily: "Inter_600SemiBold", fontSize: 11, color: "#60a5fa" },
+  bubble: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14 },
+  bubbleSender: { fontFamily: "Inter_600SemiBold", fontSize: 11, marginBottom: 3 },
+  bubbleText: { fontFamily: "Inter_400Regular", fontSize: 14, color: "#f1f5f9", lineHeight: 19 },
+  bubbleTime: { fontFamily: "Inter_400Regular", fontSize: 10, color: "#64748b" },
+  bubbleImage: { width: 200, height: 150, borderRadius: 8, backgroundColor: "#0b1220" },
+  bubbleMediaRow: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "rgba(255,255,255,0.1)", paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8 },
+  bubbleMediaText: { fontFamily: "Inter_500Medium", fontSize: 12, color: "#fff" },
+  bubbleMediaBtn: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 6, alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, backgroundColor: "rgba(255,255,255,0.15)" },
+  bubbleMediaBtnText: { fontFamily: "Inter_600SemiBold", fontSize: 11, color: "#fff" },
   modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "center", paddingHorizontal: 24 },
   modal: { backgroundColor: "#1e293b", borderRadius: 16, padding: 20, borderWidth: 1, borderColor: "#334155" },
   modalTitle: { fontFamily: "Inter_700Bold", fontSize: 18, color: "#f1f5f9", marginBottom: 16 },

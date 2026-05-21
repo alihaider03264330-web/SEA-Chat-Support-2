@@ -17,6 +17,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { NotificationProvider } from "@/contexts/NotificationContext";
+import { seedDefaultAdmin } from "@/lib/seedAdmin";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -48,6 +49,10 @@ export default function RootLayout() {
       SplashScreen.hideAsync();
     }
   }, [fontsLoaded, fontError]);
+
+  useEffect(() => {
+    seedDefaultAdmin();
+  }, []);
 
   const isReady = fontsLoaded || !!fontError;
 
