@@ -25,6 +25,7 @@ export default function RegisterScreen() {
   const [displayName, setDisplayName] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [role, setRole] = useState<"student" | "tutor">("student");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -37,7 +38,7 @@ export default function RegisterScreen() {
     setError("");
     setLoading(true);
     try {
-      await register(username.trim(), password, displayName.trim());
+      await register(username.trim(), password, displayName.trim(), role);
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       router.replace("/contacts");
     } catch (e: unknown) {
@@ -112,6 +113,29 @@ export default function RegisterScreen() {
                 <Pressable onPress={() => setShowPassword(!showPassword)} style={styles.eyeBtn}>
                   <Feather name={showPassword ? "eye-off" : "eye"} size={18} color={SEA.textSecondary} />
                 </Pressable>
+              </View>
+
+              <Text style={styles.roleLabel}>I am registering as a:</Text>
+              <View style={styles.roleRow}>
+                {(["student", "tutor"] as const).map((r) => {
+                  const active = role === r;
+                  return (
+                    <Pressable
+                      key={r}
+                      onPress={() => setRole(r)}
+                      style={[styles.roleBtn, active && styles.roleBtnActive]}
+                    >
+                      <Feather
+                        name={r === "student" ? "user" : "book-open"}
+                        size={18}
+                        color={active ? SEA.white : SEA.navyMid}
+                      />
+                      <Text style={[styles.roleBtnText, active && styles.roleBtnTextActive]}>
+                        {r === "student" ? "Student" : "Tutor"}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
             </View>
 
@@ -221,4 +245,34 @@ const styles = StyleSheet.create({
   loginLink: { alignItems: "center", marginTop: 20 },
   loginLinkText: { fontFamily: "Inter_400Regular", fontSize: 14, color: SEA.textSecondary },
   loginLinkBold: { fontFamily: "Inter_600SemiBold", color: SEA.navyMid },
+  roleLabel: {
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 13,
+    color: SEA.textSecondary,
+    marginTop: 8,
+    marginBottom: 2,
+  },
+  roleRow: { flexDirection: "row", gap: 10 },
+  roleBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    height: 52,
+    borderRadius: 12,
+    backgroundColor: SEA.inputBg,
+    borderWidth: 1.5,
+    borderColor: SEA.border,
+  },
+  roleBtnActive: {
+    backgroundColor: SEA.navy,
+    borderColor: SEA.navy,
+  },
+  roleBtnText: {
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 15,
+    color: SEA.navyMid,
+  },
+  roleBtnTextActive: { color: SEA.white },
 });

@@ -39,7 +39,7 @@ interface AuthContextValue {
   token: string | null;
   isLoading: boolean;
   login: (username: string, password: string) => Promise<void>;
-  register: (username: string, password: string, displayName: string) => Promise<void>;
+  register: (username: string, password: string, displayName: string, role: "student" | "tutor") => Promise<void>;
   logout: () => Promise<void>;
   apiBase: string;
 }
@@ -178,6 +178,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     username: string,
     password: string,
     displayName: string,
+    role: "student" | "tutor",
   ) => {
     const email = toFirebaseEmail(username);
 
@@ -198,7 +199,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { uid } = credential.user;
     const idToken = await credential.user.getIdToken();
 
-    const profile = await ensureFirestoreProfile(uid, username, displayName || username);
+    const safeRole: "student" | "tutor" = role === "tutor" ? "tutor" : "student";
+    const profile = await ensureFirestoreProfile(uid, username, displayName || username, safeRole);
 
     const userData: User = {
       id: profile.numericId,

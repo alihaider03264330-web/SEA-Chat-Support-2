@@ -412,6 +412,12 @@ export default function AdminDashboard() {
 
   const students = users.filter(u => u.role === "student");
   const tutors = users.filter(u => u.role === "tutor");
+  // Admins and superadmins are hidden from the Users list — they're staff,
+  // not chat participants. Only students and tutors appear there.
+  const visibleUsers = useMemo(
+    () => users.filter(u => u.role === "student" || u.role === "tutor"),
+    [users],
+  );
 
   const tabs: { key: TabKey; icon: string; label: string }[] = [
     { key: "users", icon: "users", label: "Users" },
@@ -492,17 +498,20 @@ export default function AdminDashboard() {
   const partnerCandidates = useMemo(() => {
     if (!selectedContactUser) return [] as User[];
     const q = pickerSearch.trim().toLowerCase();
+    // Tutor-first workflow: candidates are always students. The same student
+    // can be assigned to multiple tutors (many-to-many) — `pickerShowAll`
+    // controls whether already-linked students are visible in this picker.
     const filtered = users.filter(u => {
+      if (u.role !== "student") return false;
       if (u.id === selectedContactUser.id) return false;
       if (u.uid === selectedContactUser.uid) return false;
       if (!pickerShowAll && linkedIdsForSelected.has(u.id)) return false;
       if (q) {
-        const hay = `${u.displayName} ${u.username} ${u.role}`.toLowerCase();
+        const hay = `${u.displayName} ${u.username}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-    // Sort purely alphabetically — admin has full control, no role bias.
     filtered.sort((a, b) => (a.displayName || "").localeCompare(b.displayName || ""));
     return filtered;
   }, [users, selectedContactUser, linkedIdsForSelected, pickerShowAll, pickerSearch]);
@@ -658,13 +667,13 @@ export default function AdminDashboard() {
           {tab === "users" && (
             <View>
               <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>All Users ({users.length})</Text>
+                <Text style={styles.sectionTitle}>Students & Tutors ({visibleUsers.length})</Text>
                 <Pressable style={styles.addBtn} onPress={() => setShowAddUser(true)}>
                   <Feather name="plus" size={14} color="#fff" />
                   <Text style={styles.addBtnText}>Add</Text>
                 </Pressable>
               </View>
-              {users.map(u => (
+              {visibleUsers.map(u => (
                 <View key={u.uid} style={styles.card}>
                   <View style={{ marginRight: 12 }}>
                     <UserAvatar id={String(u.id)} name={u.displayName} size={42} />
@@ -682,7 +691,7 @@ export default function AdminDashboard() {
                   </Pressable>
                 </View>
               ))}
-              {users.length === 0 && <Text style={styles.emptyText}>No users yet.</Text>}
+              {visibleUsers.length === 0 && <Text style={styles.emptyText}>No students or tutors yet.</Text>}
             </View>
           )}
 
@@ -690,25 +699,13 @@ export default function AdminDashboard() {
             <View>
               {!selectedContactUser ? (
                 <>
-                  <Text style={[styles.sectionTitle, { marginBottom: 4 }]}>Manage chat assignments</Text>
-                  <Text style={styles.hint}>Pick any user, then assign any other user(s). Tutor↔tutor, student↔student, or mixed — all allowed. Only assigned pairs can chat.</Text>
-                  <View style={styles.filterRow}>
-                    {(["tutor", "student", "all"] as const).map(rf => {
-                      const active = contactRoleFilter === rf;
-                      return (
-                        <Pressable key={rf} onPress={() => setContactRoleFilter(rf)} style={[styles.filterChip, active && styles.filterChipActive]}>
-                          <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
-                            {rf === "tutor" ? "Tutors" : rf === "student" ? "Students" : "All users"}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                  {users
-                    .filter(u => contactRoleFilter === "all" ? true : u.role === contactRoleFilter)
-                    .map(u => {
+                  <Text style={[styles.sectionTitle, { marginBottom: 4 }]}>Tutor → Student assignments</Text>
+                  <Text style={styles.hint}>Pick a tutor to manage their students. You can assign multiple students to one tutor, and the same student to multiple tutors (many-to-many).</Text>
+                  {tutors.length === 0 ? (
+                    <Text style={styles.emptyText}>No tutors yet. Add one from the Users tab.</Text>
+                  ) : (
+                    tutors.map(u => {
                       const count = assignments.filter(x => x.a === u.id || x.b === u.id).length;
-                      const assignLabel = `${count} contact${count === 1 ? "" : "s"}`;
                       return (
                         <Pressable key={u.uid} style={styles.card} onPress={() => setSelectedContactUser(u)}>
                           <View style={{ marginRight: 12 }}>
@@ -717,16 +714,12 @@ export default function AdminDashboard() {
                           </View>
                           <View style={{ flex: 1 }}>
                             <Text style={styles.cardTitle}>{u.displayName}</Text>
-                            <Text style={styles.cardSub}>@{u.username} · {assignLabel}</Text>
+                            <Text style={styles.cardSub}>@{u.username} · {count} student{count === 1 ? "" : "s"}</Text>
                           </View>
                           <Feather name="chevron-right" size={18} color="#60a5fa" />
                         </Pressable>
                       );
-                    })}
-                  {users.filter(u => contactRoleFilter === "all" ? true : u.role === contactRoleFilter).length === 0 && (
-                    <Text style={styles.emptyText}>
-                      No {contactRoleFilter === "all" ? "users" : `${contactRoleFilter}s`} yet. Add one from the Users tab.
-                    </Text>
+                    })
                   )}
                 </>
               ) : (
@@ -735,17 +728,17 @@ export default function AdminDashboard() {
                     <Pressable onPress={() => setSelectedContactUser(null)} style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
                       <Feather name="arrow-left" size={16} color="#60a5fa" />
                       <Text style={styles.sectionTitle} numberOfLines={1}>
-                        {selectedContactUser.displayName}'s contacts ({selectedUserAssignments.length})
+                        {selectedContactUser.displayName}'s students ({selectedUserAssignments.length})
                       </Text>
                     </Pressable>
                     <Pressable style={styles.addBtn} onPress={() => setShowPickPartner(true)}>
                       <Feather name="plus" size={14} color="#fff" />
-                      <Text style={styles.addBtnText}>Assign User</Text>
+                      <Text style={styles.addBtnText}>Assign Student</Text>
                     </Pressable>
                   </View>
                   {selectedUserAssignments.length === 0 ? (
                     <Text style={styles.emptyText}>
-                      No contacts assigned yet. Tap "Assign User" to pick any tutor or student.
+                      No students assigned yet. Tap "Assign Student" to pick one or more.
                     </Text>
                   ) : (
                     selectedUserAssignments.map(asn => {
@@ -861,10 +854,10 @@ export default function AdminDashboard() {
             </Pressable>
             <View style={{ flex: 1 }}>
               <Text style={{ fontFamily: "Inter_700Bold", fontSize: 16, color: "#fff" }}>
-                Assign users
+                Assign students
               </Text>
               <Text style={{ fontFamily: "Inter_400Regular", fontSize: 12, color: "rgba(255,255,255,0.7)", marginTop: 2 }} numberOfLines={1}>
-                to {selectedContactUser?.displayName ?? ""}
+                to tutor {selectedContactUser?.displayName ?? ""}
               </Text>
             </View>
           </LinearGradient>
@@ -893,13 +886,13 @@ export default function AdminDashboard() {
               onPress={() => setPickerShowAll(false)}
               style={[styles.filterChip, !pickerShowAll && styles.filterChipActive]}
             >
-              <Text style={[styles.filterChipText, !pickerShowAll && styles.filterChipTextActive]}>Available</Text>
+              <Text style={[styles.filterChipText, !pickerShowAll && styles.filterChipTextActive]}>Unassigned</Text>
             </Pressable>
             <Pressable
               onPress={() => setPickerShowAll(true)}
               style={[styles.filterChip, pickerShowAll && styles.filterChipActive]}
             >
-              <Text style={[styles.filterChipText, pickerShowAll && styles.filterChipTextActive]}>Show all users</Text>
+              <Text style={[styles.filterChipText, pickerShowAll && styles.filterChipTextActive]}>All students</Text>
             </Pressable>
           </View>
 
@@ -914,7 +907,7 @@ export default function AdminDashboard() {
                       ? "No users match your search."
                       : pickerShowAll
                         ? "No other users available."
-                        : "Everyone is already assigned. Tap \"Show all users\" to view them."}
+                        : "Every student is already assigned to this tutor. Tap \"All students\" to reassign."}
                 </Text>
               </View>
             ) : (
