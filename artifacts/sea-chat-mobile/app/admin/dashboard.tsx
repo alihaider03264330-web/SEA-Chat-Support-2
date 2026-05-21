@@ -1,6 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import * as FileSystem from "expo-file-system/legacy";
 import * as MediaLibrary from "expo-media-library";
+import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -216,6 +217,7 @@ export default function AdminDashboard() {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [selectedContactUser, setSelectedContactUser] = useState<User | null>(null);
   const [showPickPartner, setShowPickPartner] = useState(false);
+  const [contactRoleFilter, setContactRoleFilter] = useState<"tutor" | "student" | "all">("tutor");
 
   useEffect(() => {
     AsyncStorage.getItem("sea_admin_user").then(u => { if (u) setAdminUser(u); });
@@ -413,7 +415,7 @@ export default function AdminDashboard() {
 
   const tabs: { key: TabKey; icon: string; label: string }[] = [
     { key: "users", icon: "users", label: "Users" },
-    { key: "contacts", icon: "link", label: "Contacts" },
+    { key: "contacts", icon: "user-check", label: "Assign" },
     { key: "conversations", icon: "message-square", label: "Chats" },
     { key: "messages", icon: "mail", label: "Messages" },
   ];
@@ -470,7 +472,18 @@ export default function AdminDashboard() {
     for (const a of selectedUserAssignments) {
       linkedIds.add(a.a === selectedContactUser.id ? a.b : a.a);
     }
-    return users.filter(u => u.id !== selectedContactUser.id && !linkedIds.has(u.id));
+    // Default opposite-role suggestions: tutor sees students, student sees tutors.
+    // Admin still gets the full list.
+    const oppositeRole =
+      selectedContactUser.role === "tutor" ? "student"
+      : selectedContactUser.role === "student" ? "tutor"
+      : null;
+    return users.filter(u => {
+      if (u.id === selectedContactUser.id) return false;
+      if (linkedIds.has(u.id)) return false;
+      if (oppositeRole && u.role !== oppositeRole) return false;
+      return true;
+    });
   }, [users, selectedContactUser, selectedUserAssignments]);
 
   const renderMessage = useCallback(({ item: msg }: { item: Message }) => {
@@ -567,26 +580,41 @@ export default function AdminDashboard() {
   }
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.headerTitle}>SEA Admin</Text>
-          <Text style={styles.headerSub}>@{adminUser}</Text>
+    <View style={[styles.container, { paddingTop: 0 }]}>
+      <LinearGradient
+        colors={["#0b1e3d", "#1e3a8a", "#1e40af"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={[styles.header, { paddingTop: insets.top + 14 }]}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <View style={styles.headerLogo}>
+              <Feather name="shield" size={20} color="#bfdbfe" />
+            </View>
+            <View>
+              <Text style={styles.headerTitle}>SEA Admin Console</Text>
+              <Text style={styles.headerSub}>@{adminUser || "admin"}</Text>
+            </View>
+          </View>
+          <Pressable onPress={handleLogout} style={styles.logoutBtn}>
+            <Feather name="log-out" size={18} color="#e2e8f0" />
+          </Pressable>
         </View>
-        <Pressable onPress={handleLogout} style={styles.logoutBtn}>
-          <Feather name="log-out" size={18} color="#94a3b8" />
-        </Pressable>
-      </View>
+      </LinearGradient>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.statsRow} contentContainerStyle={{ gap: 10, paddingHorizontal: 16 }}>
         {[
-          { label: "Users", value: users.length, color: "#3b82f6" },
-          { label: "Students", value: students.length, color: "#059669" },
-          { label: "Tutors", value: tutors.length, color: "#0891b2" },
-          { label: "Chats", value: convos.length, color: "#7c3aed" },
+          { label: "Users", value: users.length, color: "#3b82f6", icon: "users" },
+          { label: "Students", value: students.length, color: "#059669", icon: "user" },
+          { label: "Tutors", value: tutors.length, color: "#0891b2", icon: "book-open" },
+          { label: "Chats", value: convos.length, color: "#7c3aed", icon: "message-square" },
         ].map(s => (
           <View key={s.label} style={[styles.statCard, { borderLeftColor: s.color }]}>
-            <Text style={[styles.statNum, { color: s.color }]}>{s.value}</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Feather name={s.icon as never} size={14} color={s.color} />
+              <Text style={[styles.statNum, { color: s.color }]}>{s.value}</Text>
+            </View>
             <Text style={styles.statLabel}>{s.label}</Text>
           </View>
         ))}
@@ -641,38 +669,74 @@ export default function AdminDashboard() {
             <View>
               {!selectedContactUser ? (
                 <>
-                  <Text style={[styles.sectionTitle, { marginBottom: 6 }]}>Select a user to manage their contacts</Text>
-                  <Text style={styles.hint}>Only assigned pairs can chat with each other.</Text>
-                  {users.map(u => {
-                    const count = assignments.filter(x => x.a === u.id || x.b === u.id).length;
-                    return (
-                      <Pressable key={u.uid} style={styles.card} onPress={() => setSelectedContactUser(u)}>
-                        <View style={{ marginRight: 12 }}>
-                          <UserAvatar id={String(u.id)} name={u.displayName} size={40} />
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.cardTitle}>{u.displayName}</Text>
-                          <Text style={styles.cardSub}>@{u.username} · {count} contact{count === 1 ? "" : "s"}</Text>
-                        </View>
-                        <Feather name="chevron-right" size={18} color="#60a5fa" />
-                      </Pressable>
-                    );
-                  })}
+                  <Text style={[styles.sectionTitle, { marginBottom: 4 }]}>Manage chat assignments</Text>
+                  <Text style={styles.hint}>Pick a tutor to assign students. Only assigned pairs can chat.</Text>
+                  <View style={styles.filterRow}>
+                    {(["tutor", "student", "all"] as const).map(rf => {
+                      const active = contactRoleFilter === rf;
+                      return (
+                        <Pressable key={rf} onPress={() => setContactRoleFilter(rf)} style={[styles.filterChip, active && styles.filterChipActive]}>
+                          <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                            {rf === "tutor" ? "Tutors" : rf === "student" ? "Students" : "All users"}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  {users
+                    .filter(u => contactRoleFilter === "all" ? true : u.role === contactRoleFilter)
+                    .map(u => {
+                      const count = assignments.filter(x => x.a === u.id || x.b === u.id).length;
+                      const assignLabel =
+                        u.role === "tutor" ? `${count} student${count === 1 ? "" : "s"}`
+                        : u.role === "student" ? `${count} tutor${count === 1 ? "" : "s"}`
+                        : `${count} contact${count === 1 ? "" : "s"}`;
+                      return (
+                        <Pressable key={u.uid} style={styles.card} onPress={() => setSelectedContactUser(u)}>
+                          <View style={{ marginRight: 12 }}>
+                            <UserAvatar id={String(u.id)} name={u.displayName} size={42} />
+                            <View style={{ position: "absolute", bottom: -2, right: -2, width: 14, height: 14, borderRadius: 7, backgroundColor: ROLE_COLORS[u.role] || "#475569", borderWidth: 2, borderColor: "#1e293b" }} />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.cardTitle}>{u.displayName}</Text>
+                            <Text style={styles.cardSub}>@{u.username} · {assignLabel}</Text>
+                          </View>
+                          <Feather name="chevron-right" size={18} color="#60a5fa" />
+                        </Pressable>
+                      );
+                    })}
+                  {users.filter(u => contactRoleFilter === "all" ? true : u.role === contactRoleFilter).length === 0 && (
+                    <Text style={styles.emptyText}>
+                      No {contactRoleFilter === "all" ? "users" : `${contactRoleFilter}s`} yet. Add one from the Users tab.
+                    </Text>
+                  )}
                 </>
               ) : (
                 <>
                   <View style={styles.sectionHeader}>
                     <Pressable onPress={() => setSelectedContactUser(null)} style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
                       <Feather name="arrow-left" size={16} color="#60a5fa" />
-                      <Text style={styles.sectionTitle} numberOfLines={1}>{selectedContactUser.displayName}'s contacts ({selectedUserAssignments.length})</Text>
+                      <Text style={styles.sectionTitle} numberOfLines={1}>
+                        {selectedContactUser.displayName}
+                        {selectedContactUser.role === "tutor" ? "'s students" : selectedContactUser.role === "student" ? "'s tutors" : "'s contacts"}
+                        {" "}({selectedUserAssignments.length})
+                      </Text>
                     </Pressable>
                     <Pressable style={styles.addBtn} onPress={() => setShowPickPartner(true)}>
                       <Feather name="plus" size={14} color="#fff" />
-                      <Text style={styles.addBtnText}>Assign</Text>
+                      <Text style={styles.addBtnText}>
+                        {selectedContactUser.role === "tutor" ? "Add Student" : selectedContactUser.role === "student" ? "Add Tutor" : "Assign"}
+                      </Text>
                     </Pressable>
                   </View>
                   {selectedUserAssignments.length === 0 ? (
-                    <Text style={styles.emptyText}>No contacts assigned. Tap "Assign" to add one.</Text>
+                    <Text style={styles.emptyText}>
+                      {selectedContactUser.role === "tutor"
+                        ? "No students assigned yet. Tap \"Add Student\" to assign one."
+                        : selectedContactUser.role === "student"
+                          ? "No tutors assigned yet. Tap \"Add Tutor\" to assign one."
+                          : "No contacts assigned yet."}
+                    </Text>
                   ) : (
                     selectedUserAssignments.map(asn => {
                       const partnerId = asn.a === selectedContactUser.id ? asn.b : asn.a;
@@ -680,11 +744,16 @@ export default function AdminDashboard() {
                       return (
                         <View key={asn.id} style={styles.card}>
                           <View style={{ marginRight: 12 }}>
-                            <UserAvatar id={String(partnerId)} name={partner?.displayName ?? String(partnerId)} size={36} />
+                            <UserAvatar id={String(partnerId)} name={partner?.displayName ?? String(partnerId)} size={38} />
+                            {partner && (
+                              <View style={{ position: "absolute", bottom: -2, right: -2, width: 12, height: 12, borderRadius: 6, backgroundColor: ROLE_COLORS[partner.role] || "#475569", borderWidth: 2, borderColor: "#1e293b" }} />
+                            )}
                           </View>
                           <View style={{ flex: 1 }}>
                             <Text style={styles.cardTitle}>{partner?.displayName ?? `User #${partnerId}`}</Text>
-                            <Text style={styles.cardSub}>{partner ? `@${partner.username}` : "unknown user"}</Text>
+                            <Text style={styles.cardSub}>
+                              {partner ? `@${partner.username} · ${partner.role}` : "unknown user"}
+                            </Text>
                           </View>
                           <Pressable onPress={() => handleRemoveAssignment(asn)} style={styles.deleteBtn}>
                             <Feather name="trash-2" size={16} color="#f87171" />
@@ -765,7 +834,11 @@ export default function AdminDashboard() {
       <Modal visible={showPickPartner} transparent animationType="fade" onRequestClose={() => setShowPickPartner(false)}>
         <View style={styles.modalOverlay}>
           <View style={[styles.modal, { maxHeight: "75%" }]}>
-            <Text style={styles.modalTitle}>Assign contact for {selectedContactUser?.displayName}</Text>
+            <Text style={styles.modalTitle}>
+              {selectedContactUser?.role === "tutor" ? `Assign a student to ${selectedContactUser?.displayName}`
+                : selectedContactUser?.role === "student" ? `Assign a tutor to ${selectedContactUser?.displayName}`
+                : `Assign contact for ${selectedContactUser?.displayName}`}
+            </Text>
             {partnerCandidates.length === 0 ? (
               <Text style={styles.emptyText}>No other users available to assign.</Text>
             ) : (
@@ -823,16 +896,22 @@ export default function AdminDashboard() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#0f172a" },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 14 },
-  headerTitle: { fontFamily: "Inter_700Bold", fontSize: 22, color: "#f1f5f9" },
-  headerSub: { fontFamily: "Inter_400Regular", fontSize: 12, color: "#64748b", marginTop: 2 },
-  logoutBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: "#1e293b", alignItems: "center", justifyContent: "center" },
-  statsRow: { maxHeight: 80, marginBottom: 8 },
-  statCard: { backgroundColor: "#1e293b", borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, borderLeftWidth: 3, minWidth: 90 },
-  statNum: { fontFamily: "Inter_700Bold", fontSize: 22 },
-  statLabel: { fontFamily: "Inter_400Regular", fontSize: 11, color: "#94a3b8", marginTop: 2 },
-  tabBar: { flexDirection: "row", paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: "#1e293b" },
+  container: { flex: 1, backgroundColor: "#0b1220" },
+  header: { paddingHorizontal: 18, paddingBottom: 18, borderBottomLeftRadius: 22, borderBottomRightRadius: 22 },
+  headerLogo: { width: 42, height: 42, borderRadius: 12, backgroundColor: "rgba(255,255,255,0.12)", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "rgba(255,255,255,0.18)" },
+  headerTitle: { fontFamily: "Inter_700Bold", fontSize: 19, color: "#f8fafc", letterSpacing: 0.2 },
+  headerSub: { fontFamily: "Inter_400Regular", fontSize: 12, color: "rgba(226,232,240,0.7)", marginTop: 2 },
+  logoutBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: "rgba(255,255,255,0.1)", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "rgba(255,255,255,0.15)" },
+  statsRow: { maxHeight: 88, marginTop: 14, marginBottom: 8 },
+  statCard: { backgroundColor: "#1e293b", borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, borderLeftWidth: 3, minWidth: 100, borderWidth: 1, borderColor: "#243049" },
+  statNum: { fontFamily: "Inter_700Bold", fontSize: 20 },
+  statLabel: { fontFamily: "Inter_500Medium", fontSize: 11, color: "#94a3b8", marginTop: 4, textTransform: "uppercase", letterSpacing: 0.5 },
+  tabBar: { flexDirection: "row", paddingHorizontal: 12, borderBottomWidth: 1, borderBottomColor: "#1e293b", marginTop: 4 },
+  filterRow: { flexDirection: "row", gap: 8, marginBottom: 14, marginTop: 4 },
+  filterChip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: "#1e293b", borderWidth: 1, borderColor: "#334155" },
+  filterChipActive: { backgroundColor: "#1e40af", borderColor: "#3b82f6" },
+  filterChipText: { fontFamily: "Inter_600SemiBold", fontSize: 12, color: "#94a3b8" },
+  filterChipTextActive: { color: "#fff" },
   tabItem: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 12, borderBottomWidth: 2, borderBottomColor: "transparent" },
   tabItemActive: { borderBottomColor: "#60a5fa" },
   tabLabel: { fontFamily: "Inter_500Medium", fontSize: 13, color: "#64748b" },
