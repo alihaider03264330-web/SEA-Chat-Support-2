@@ -153,5 +153,15 @@ export async function uploadToFirebaseStorageNative(
     }
   }
 
+  // If we got here, BOTH buckets returned 404. That almost always means the
+  // Storage bucket has not been provisioned in the Firebase Console yet
+  // (Blaze upgrade alone does not create it — you still have to click
+  // "Get Started" once under Build → Storage). Give a clear, actionable
+  // message instead of a raw "404: Not Found".
+  if (lastErr && /404/.test(lastErr.message)) {
+    throw new Error(
+      "Storage bucket not found. Open Firebase Console → Storage → Get Started to create the bucket, then try again.",
+    );
+  }
   throw lastErr ?? new Error("Firebase Storage upload failed");
 }
