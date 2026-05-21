@@ -8,16 +8,15 @@ export interface FirebaseUploadResult {
   storagePath: string;
 }
 
-// Firebase shows the bucket in its console as "sea-chat-support.firebasestorage.app",
-// but the underlying GCS bucket — and the only name the REST upload endpoint
-// (`firebasestorage.googleapis.com/v0/b/<bucket>/o`) accepts — is the legacy
-// `<project-id>.appspot.com` form. Using `.firebasestorage.app` in the upload
-// URL returns "Firebase Storage 404: Not Found".
-const BUCKET = "sea-chat-support.appspot.com";
+// The real, billing-enabled bucket created in the Firebase console. This is
+// also what `firebaseConfig.storageBucket` points to in `lib/firebase.ts`, so
+// keep them in sync.
+const BUCKET = "sea-chat-support.firebasestorage.app";
 
-// Fallback bucket in case the project was provisioned only with the new name.
-// We retry the upload with this if the first attempt 404s.
-const BUCKET_FALLBACK = "sea-chat-support.firebasestorage.app";
+// Legacy GCS bucket name (`<project-id>.appspot.com`). Older Firebase projects
+// were provisioned only under this name. We retry with it if the primary 404s,
+// so uploads keep working on either bucket layout.
+const BUCKET_FALLBACK = "sea-chat-support.appspot.com";
 
 const FOLDER_BY_TYPE: Record<string, string> = {
   pdf: "pdfs",
