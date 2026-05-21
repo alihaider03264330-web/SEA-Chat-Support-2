@@ -13,6 +13,7 @@ import * as Notifications from "expo-notifications";
 import { router, useLocalSearchParams } from "expo-router";
 import * as Sharing from "expo-sharing";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useTheme, type FontSize } from "@/contexts/ThemeContext";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -90,10 +91,21 @@ interface Message {
   message: string;
   type: "text" | "image" | "pdf" | "voice" | "video" | "images";
   fileName: string | null;
+  fileSize?: number | null;
   isSeen: boolean;
   timestamp: string;
   edited?: boolean;
   replyTo?: ReplyTo | null;
+}
+
+// Humanize a byte count like 2_456_789 → "2.3 MB". Used in PDF/document bubbles
+// so the recipient sees the file weight before tapping download (WhatsApp-style).
+function formatFileSize(bytes?: number | null): string {
+  if (!bytes || bytes <= 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 interface ImagesPayload {
@@ -410,6 +422,10 @@ const MessageBubble = React.memo(function MessageBubble({
   const [fullscreen, setFullscreen] = useState(false);
   const soundRef = useRef<Audio.Sound | null>(null);
   const { width: screenW, height: screenH } = useWindowDimensions();
+  // Pull active font scale so the 3-dot menu's Small/Medium/Large selector
+  // actually re-sizes message text. React.memo still works — context update
+  // forces re-render of subscribed components.
+  const { scale: scaleFont } = useTheme();
 
   const audioModeSetRef = useRef(false);
 
@@ -612,7 +628,11 @@ const MessageBubble = React.memo(function MessageBubble({
           {ReplyQuote}
           <LinkifiedText
             text={filtered}
-            baseStyle={[styles.bubbleText, isMine ? styles.bubbleTextMine : styles.bubbleTextTheirs]}
+            baseStyle={[
+              styles.bubbleText,
+              isMine ? styles.bubbleTextMine : styles.bubbleTextTheirs,
+              { fontSize: scaleFont(15), lineHeight: scaleFont(21) },
+            ]}
             linkColor={linkColor}
           />
           {wasCensored && (
@@ -658,7 +678,11 @@ const MessageBubble = React.memo(function MessageBubble({
             {payload.caption ? (
               <LinkifiedText
                 text={payload.caption}
-                baseStyle={[styles.bubbleText, isMine ? styles.bubbleTextMine : styles.bubbleTextTheirs, { paddingHorizontal: 6, paddingTop: 6 }]}
+                baseStyle={[
+                  styles.bubbleText,
+                  isMine ? styles.bubbleTextMine : styles.bubbleTextTheirs,
+                  { paddingHorizontal: 6, paddingTop: 6, fontSize: scaleFont(15), lineHeight: scaleFont(21) },
+                ]}
                 linkColor={isMine ? "#BBDEFB" : "#1A237E"}
               />
             ) : null}
@@ -746,17 +770,38 @@ const MessageBubble = React.memo(function MessageBubble({
             </View>
             <View style={styles.pdfTextCol}>
               <Text
-                style={[styles.pdfLabel, { color: isMine ? SEA.white : SEA.textPrimary }]}
+                style={[
+                  styles.pdfLabel,
+                  { color: isMine ? SEA.white : SEA.textPrimary, fontSize: scaleFont(13), lineHeight: scaleFont(18) },
+                ]}
                 numberOfLines={2}
                 ellipsizeMode="middle"
               >
                 {displayFileName}
               </Text>
+              {/* Meta line: "PDF · 2.4 MB" — WhatsApp-style, always visible so the
+                  recipient knows the file weight before tapping. */}
+              <Text
+                style={{
+                  color: isMine ? "rgba(255,255,255,0.7)" : SEA.textSecondary,
+                  fontSize: 11,
+                  marginTop: 2,
+                  fontFamily: "Inter_500Medium",
+                  letterSpacing: 0.2,
+                }}
+                numberOfLines={1}
+              >
+                {(() => {
+                  const ext = (displayFileName.split(".").pop() || "FILE").toUpperCase().slice(0, 4);
+                  const sz = formatFileSize(msg.fileSize);
+                  return sz ? `${ext} · ${sz}` : ext;
+                })()}
+              </Text>
 
               {pdfDownloadPct !== null ? (
                 <View style={{ marginTop: 8 }}>
                   <View style={{ height: 4, backgroundColor: isMine ? "rgba(255,255,255,0.25)" : "#CBD5E1", borderRadius: 2, overflow: "hidden" }}>
-                    <View style={{ height: 4, width: `${pdfDownloadPct}%`, backgroundColor: isMine ? "#fff" : SEA.navyMid, borderRadius: 2 }} />
+                    <View style={{ height: 4, width: `${pdfDownloadPct}%`, backgroundColor: isMine ? SEA.accent : SEA.navyMid, borderRadius: 2 }} />
                   </View>
                   <Text style={{ color: isMine ? "rgba(255,255,255,0.8)" : SEA.textSecondary, fontSize: 11, marginTop: 3, fontFamily: "Inter_500Medium" }}>
                     Downloading… {pdfDownloadPct}%
@@ -765,11 +810,14 @@ const MessageBubble = React.memo(function MessageBubble({
               ) : (
                 <Pressable
                   onPress={() => handleDownload("pdf")}
-                  style={[styles.mediaBtnSmall, { paddingHorizontal: 12, paddingVertical: 6, marginTop: 8, backgroundColor: isMine ? "rgba(255,255,255,0.18)" : "#dbeafe", borderRadius: 8 }]}
+                  style={[styles.mediaBtnSmall, {
+                    paddingHorizontal: 12, paddingVertical: 7, marginTop: 10, borderRadius: 8,
+                    backgroundColor: isMine ? "rgba(243,156,31,0.95)" : SEA.navy,
+                  }]}
                   disabled={downloading}
                 >
-                  <Feather name="download" size={13} color={isMine ? "#fff" : "#2563eb"} />
-                  <Text style={[styles.mediaBtnSmallText, { color: isMine ? "#fff" : "#2563eb", fontWeight: "700" }]}>Download</Text>
+                  <Feather name="download" size={13} color={isMine ? SEA.navy : SEA.white} />
+                  <Text style={[styles.mediaBtnSmallText, { color: isMine ? SEA.navy : SEA.white, fontWeight: "700" }]}>Download</Text>
                 </Pressable>
               )}
             </View>
@@ -936,6 +984,9 @@ export default function ChatScreen() {
   const [isRecording, setIsRecording] = useState(false);
   const [otherUserPresence, setOtherUserPresence] = useState<PresenceData | null>(null);
   const [actionMsg, setActionMsg] = useState<Message | null>(null);
+  // 3-dot kebab menu (Dark/Light + Font Size) – persisted via ThemeContext
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const { mode: themeMode, fontSize, toggleMode, setFontSize, colors: themeColors, scale } = useTheme();
   const [editingMsg, setEditingMsg] = useState<Message | null>(null);
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [replyTo, setReplyTo] = useState<ReplyTo | null>(null);
@@ -984,6 +1035,7 @@ export default function ChatScreen() {
           message: val.message as string,
           type: val.type as Message["type"],
           fileName: val.fileName ?? null,
+          fileSize: typeof val.fileSize === "number" ? val.fileSize : null,
           isSeen: val.isSeen ?? false,
           timestamp: val.timestamp as string,
           edited: val.edited ?? false,
@@ -1282,7 +1334,8 @@ export default function ChatScreen() {
     uri: string,
     fileType: "image" | "pdf" | "voice" | "video",
     name: string,
-    mimeType: string
+    mimeType: string,
+    fileSize?: number,
   ) => {
     if (!user) return;
     if (isProcessingQueueRef.current) return;
@@ -1322,6 +1375,7 @@ export default function ChatScreen() {
         isSeen: false,
         timestamp,
       };
+      if (typeof fileSize === "number" && fileSize > 0) fbBody.fileSize = fileSize;
       if (currentReply) fbBody.replyTo = currentReply;
 
       trackPush(push(ref(rtdb, `/chats/${chatId}/messages`), fbBody));
@@ -1460,7 +1514,19 @@ export default function ChatScreen() {
         } catch {
         }
       }
-      await uploadAndSend(finalUri, "pdf", asset.name, asset.mimeType ?? "application/octet-stream");
+      // Capture file size so the recipient sees "X.X MB" in the PDF bubble
+      // without first tapping download. DocumentPicker reports `size` already,
+      // but it's optional — fall back to a filesystem stat.
+      let fileSize: number | undefined = typeof asset.size === "number" ? asset.size : undefined;
+      if (!fileSize) {
+        try {
+          const info = await FileSystem.getInfoAsync(finalUri);
+          if (info.exists && typeof (info as { size?: number }).size === "number") {
+            fileSize = (info as { size: number }).size;
+          }
+        } catch {}
+      }
+      await uploadAndSend(finalUri, "pdf", asset.name, asset.mimeType ?? "application/octet-stream", fileSize);
     }
   };
 
@@ -1558,8 +1624,8 @@ export default function ChatScreen() {
   useEffect(() => { listItemsRef.current = listItems; }, [listItems]);
 
   return (
-    <View style={styles.container}>
-      <LinearGradient colors={[SEA.navy, SEA.navyMid]} style={[styles.header, { paddingTop: insets.top + 10 }]}>
+    <View style={[styles.container, { backgroundColor: themeColors.bg }]}>
+      <LinearGradient colors={[themeColors.headerStart, themeColors.headerEnd]} style={[styles.header, { paddingTop: insets.top + 10 }]}>
         <View style={styles.headerRow}>
           <Pressable onPress={() => router.back()} style={styles.backBtn}>
             <Feather name="arrow-left" size={22} color={SEA.white} />
@@ -1582,8 +1648,147 @@ export default function ChatScreen() {
               </Text>
             </View>
           </View>
+          {/* 3-dot kebab — opens Dark/Light + Font Size popover */}
+          <Pressable
+            onPress={() => setThemeMenuOpen(true)}
+            hitSlop={10}
+            style={({ pressed }) => [{
+              width: 38, height: 38, borderRadius: 19,
+              alignItems: "center", justifyContent: "center",
+              backgroundColor: pressed ? "rgba(255,255,255,0.18)" : "transparent",
+            }]}
+          >
+            <Feather name="more-vertical" size={22} color={SEA.white} />
+          </Pressable>
         </View>
       </LinearGradient>
+
+      {/* ─── Theme popup (Dark/Light toggle + Small/Medium/Large font selector) ─── */}
+      <Modal
+        visible={themeMenuOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setThemeMenuOpen(false)}
+      >
+        <Pressable
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.35)" }}
+          onPress={() => setThemeMenuOpen(false)}
+        >
+          <Pressable
+            onPress={(e) => e.stopPropagation()}
+            style={{
+              position: "absolute",
+              top: insets.top + 60,
+              right: 12,
+              width: 260,
+              backgroundColor: themeColors.surface,
+              borderRadius: 14,
+              paddingVertical: 14,
+              paddingHorizontal: 16,
+              shadowColor: "#000",
+              shadowOffset: { width: 0, height: 8 },
+              shadowOpacity: 0.25,
+              shadowRadius: 16,
+              elevation: 12,
+              borderWidth: 1,
+              borderColor: themeColors.border,
+            }}
+          >
+            <Text style={{
+              fontFamily: "Inter_700Bold", fontSize: 12, letterSpacing: 1.1,
+              color: themeColors.textMuted, textTransform: "uppercase", marginBottom: 10,
+            }}>
+              Appearance
+            </Text>
+
+            {/* Dark / Light toggle row */}
+            <Pressable
+              onPress={() => { toggleMode(); Haptics.selectionAsync(); }}
+              style={({ pressed }) => [{
+                flexDirection: "row", alignItems: "center",
+                paddingVertical: 10, paddingHorizontal: 4, borderRadius: 8,
+                backgroundColor: pressed ? themeColors.surfaceAlt : "transparent",
+              }]}
+            >
+              <Feather
+                name={themeMode === "dark" ? "moon" : "sun"}
+                size={18}
+                color={themeColors.accent}
+              />
+              <Text style={{
+                marginLeft: 12, flex: 1,
+                fontFamily: "Inter_600SemiBold", fontSize: 14,
+                color: themeColors.text,
+              }}>
+                {themeMode === "dark" ? "Dark Mode" : "Light Mode"}
+              </Text>
+              <View style={{
+                width: 42, height: 24, borderRadius: 12,
+                backgroundColor: themeMode === "dark" ? themeColors.accent : "#CBD5E1",
+                justifyContent: "center",
+                paddingHorizontal: 2,
+              }}>
+                <View style={{
+                  width: 20, height: 20, borderRadius: 10,
+                  backgroundColor: "#fff",
+                  transform: [{ translateX: themeMode === "dark" ? 18 : 0 }],
+                }} />
+              </View>
+            </Pressable>
+
+            <View style={{ height: 1, backgroundColor: themeColors.border, marginVertical: 10 }} />
+
+            <Text style={{
+              fontFamily: "Inter_700Bold", fontSize: 12, letterSpacing: 1.1,
+              color: themeColors.textMuted, textTransform: "uppercase", marginBottom: 8,
+            }}>
+              Font Size
+            </Text>
+
+            {/* Segmented Small / Medium / Large */}
+            <View style={{
+              flexDirection: "row",
+              backgroundColor: themeColors.surfaceAlt,
+              borderRadius: 10,
+              padding: 3,
+              gap: 3,
+            }}>
+              {(["small", "medium", "large"] as FontSize[]).map((size) => {
+                const active = fontSize === size;
+                const label = size === "small" ? "S" : size === "medium" ? "M" : "L";
+                const fontSz = size === "small" ? 12 : size === "medium" ? 15 : 18;
+                return (
+                  <Pressable
+                    key={size}
+                    onPress={() => { setFontSize(size); Haptics.selectionAsync(); }}
+                    style={{
+                      flex: 1, paddingVertical: 8,
+                      borderRadius: 7,
+                      backgroundColor: active ? themeColors.accent : "transparent",
+                      alignItems: "center",
+                    }}
+                  >
+                    <Text style={{
+                      fontFamily: "Inter_700Bold",
+                      fontSize: fontSz,
+                      color: active ? (themeMode === "dark" ? "#0A1F4D" : "#fff") : themeColors.text,
+                    }}>
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Text style={{
+              marginTop: 10,
+              fontFamily: "Inter_400Regular", fontSize: 11,
+              color: themeColors.textMuted, textAlign: "center",
+            }}>
+              Current scale: {Math.round(scale(100))}%
+            </Text>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <KeyboardAvoidingView style={styles.flex} behavior="padding" keyboardVerticalOffset={0}>
         <FlatList

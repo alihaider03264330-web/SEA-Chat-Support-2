@@ -17,6 +17,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { NotificationProvider } from "@/contexts/NotificationContext";
+import { ThemeProvider } from "@/contexts/ThemeContext";
 import { seedDefaultAdmin } from "@/lib/seedAdmin";
 
 SplashScreen.preventAutoHideAsync();
@@ -62,17 +63,19 @@ export default function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <GestureHandlerRootView style={{ flex: 1 }}>
             <KeyboardProvider>
-              <AuthProvider>
-                <NotificationProvider>
-                  {isReady ? (
-                    <RootLayoutNav />
-                  ) : (
-                    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#1A237E" }}>
-                      <ActivityIndicator color="#ffffff" size="large" />
-                    </View>
-                  )}
-                </NotificationProvider>
-              </AuthProvider>
+              <ThemeProvider>
+                <AuthProvider>
+                  <NotificationProvider>
+                    {isReady ? (
+                      <RootLayoutNav />
+                    ) : (
+                      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#1A237E" }}>
+                        <ActivityIndicator color="#ffffff" size="large" />
+                      </View>
+                    )}
+                  </NotificationProvider>
+                </AuthProvider>
+              </ThemeProvider>
             </KeyboardProvider>
           </GestureHandlerRootView>
         </QueryClientProvider>
