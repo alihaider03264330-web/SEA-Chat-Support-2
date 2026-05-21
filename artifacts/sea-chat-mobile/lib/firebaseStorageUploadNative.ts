@@ -8,7 +8,16 @@ export interface FirebaseUploadResult {
   storagePath: string;
 }
 
-const BUCKET = "sea-chat-support.firebasestorage.app";
+// Firebase shows the bucket in its console as "sea-chat-support.firebasestorage.app",
+// but the underlying GCS bucket — and the only name the REST upload endpoint
+// (`firebasestorage.googleapis.com/v0/b/<bucket>/o`) accepts — is the legacy
+// `<project-id>.appspot.com` form. Using `.firebasestorage.app` in the upload
+// URL returns "Firebase Storage 404: Not Found".
+const BUCKET = "sea-chat-support.appspot.com";
+
+// Fallback bucket in case the project was provisioned only with the new name.
+// We retry the upload with this if the first attempt 404s.
+const BUCKET_FALLBACK = "sea-chat-support.firebasestorage.app";
 
 const FOLDER_BY_TYPE: Record<string, string> = {
   pdf: "pdfs",
@@ -59,74 +68,91 @@ export async function uploadToFirebaseStorageNative(
     // clearer 403 error than a silent network failure.
   }
 
-  const url = `https://firebasestorage.googleapis.com/v0/b/${BUCKET}/o?uploadType=media&name=${encodedName}`;
-
   if (onProgress) onProgress({ loaded: 0, total: 100, percent: 1 });
-
   if (cancelSignal?.aborted) throw new Error("Upload cancelled");
 
-  const task = FileSystem.createUploadTask(
-    url,
-    uri,
-    {
-      httpMethod: "POST",
-      uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
-      headers: {
-        "Content-Type": mimeType || "application/octet-stream",
-        ...authHeader,
+  // Try primary bucket; if it 404s (bucket name mismatch), fall back to the
+  // alternate name. Some Firebase projects only provision one of the two.
+  const buckets = [BUCKET, BUCKET_FALLBACK];
+  let lastErr: Error | null = null;
+
+  for (let i = 0; i < buckets.length; i++) {
+    const bucket = buckets[i];
+    const url = `https://firebasestorage.googleapis.com/v0/b/${bucket}/o?uploadType=media&name=${encodedName}`;
+
+    const task = FileSystem.createUploadTask(
+      url,
+      uri,
+      {
+        httpMethod: "POST",
+        uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+        headers: {
+          "Content-Type": mimeType || "application/octet-stream",
+          ...authHeader,
+        },
       },
-    },
-    (data) => {
-      if (!onProgress) return;
-      const total = data.totalBytesExpectedToSend || 0;
-      const loaded = data.totalBytesSent || 0;
-      if (total > 0) {
-        const percent = Math.max(1, Math.round((loaded / total) * 100));
-        onProgress({ loaded, total, percent });
+      (data) => {
+        if (!onProgress) return;
+        const total = data.totalBytesExpectedToSend || 0;
+        const loaded = data.totalBytesSent || 0;
+        if (total > 0) {
+          const percent = Math.max(1, Math.round((loaded / total) * 100));
+          onProgress({ loaded, total, percent });
+        }
+      },
+    );
+
+    const onAbort = () => { task.cancelAsync().catch(() => {}); };
+    cancelSignal?.addEventListener("abort", onAbort);
+
+    try {
+      const result = await task.uploadAsync();
+      cancelSignal?.removeEventListener("abort", onAbort);
+
+      if (cancelSignal?.aborted) throw new Error("Upload cancelled");
+      if (!result) throw new Error("Upload returned no result");
+
+      if (result.status < 200 || result.status >= 300) {
+        let detail = result.body?.slice(0, 300) || "";
+        try {
+          const j = JSON.parse(result.body) as { error?: { message?: string } };
+          if (j?.error?.message) detail = j.error.message;
+        } catch {}
+        const err = new Error(`Firebase Storage ${result.status}: ${detail}`);
+        // Only retry on 404 (bucket not found) — auth/permission errors stay.
+        if (result.status === 404 && i < buckets.length - 1) {
+          lastErr = err;
+          continue;
+        }
+        throw err;
       }
-    },
-  );
 
-  const onAbort = () => {
-    task.cancelAsync().catch(() => {});
-  };
-  cancelSignal?.addEventListener("abort", onAbort);
+      const meta = JSON.parse(result.body) as {
+        name?: string;
+        downloadTokens?: string;
+      };
+      if (!meta?.name) throw new Error("Firebase Storage returned no object name");
 
-  try {
-    const result = await task.uploadAsync();
-    cancelSignal?.removeEventListener("abort", onAbort);
+      const tokenParam = meta.downloadTokens ? `&token=${meta.downloadTokens}` : "";
+      const downloadUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket}/o/${encodeURIComponent(meta.name)}?alt=media${tokenParam}`;
 
-    if (cancelSignal?.aborted) throw new Error("Upload cancelled");
-    if (!result) throw new Error("Upload returned no result");
+      if (onProgress) onProgress({ loaded: 100, total: 100, percent: 100 });
 
-    if (result.status < 200 || result.status >= 300) {
-      // Surface the real reason (Firebase returns JSON with `error.message`)
-      let detail = result.body?.slice(0, 300) || "";
-      try {
-        const j = JSON.parse(result.body) as { error?: { message?: string } };
-        if (j?.error?.message) detail = j.error.message;
-      } catch {}
-      throw new Error(`Firebase Storage ${result.status}: ${detail}`);
+      return { url: downloadUrl, fileName, storagePath: path };
+    } catch (err) {
+      cancelSignal?.removeEventListener("abort", onAbort);
+      const msg = err instanceof Error ? err.message : String(err);
+      if (cancelSignal?.aborted || msg.toLowerCase().includes("cancel")) {
+        throw new Error("Upload cancelled");
+      }
+      // Retry on next bucket only for 404; otherwise rethrow.
+      if (msg.includes("404") && i < buckets.length - 1) {
+        lastErr = err instanceof Error ? err : new Error(msg);
+        continue;
+      }
+      throw err;
     }
-
-    const meta = JSON.parse(result.body) as {
-      name?: string;
-      downloadTokens?: string;
-    };
-    if (!meta?.name) throw new Error("Firebase Storage returned no object name");
-
-    const tokenParam = meta.downloadTokens ? `&token=${meta.downloadTokens}` : "";
-    const downloadUrl = `https://firebasestorage.googleapis.com/v0/b/${BUCKET}/o/${encodeURIComponent(meta.name)}?alt=media${tokenParam}`;
-
-    if (onProgress) onProgress({ loaded: 100, total: 100, percent: 100 });
-
-    return { url: downloadUrl, fileName, storagePath: path };
-  } catch (err) {
-    cancelSignal?.removeEventListener("abort", onAbort);
-    const msg = err instanceof Error ? err.message : String(err);
-    if (cancelSignal?.aborted || msg.toLowerCase().includes("cancel")) {
-      throw new Error("Upload cancelled");
-    }
-    throw err;
   }
+
+  throw lastErr ?? new Error("Firebase Storage upload failed");
 }
