@@ -1,0 +1,32 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "chats": {
+      "$chatId": {
+        ".read": "auth != null && ($chatId.contains('_' + auth.uid) || $chatId.beginsWith(auth.uid + '_'))",
+        ".write": "auth != null && ($chatId.contains('_' + auth.uid) || $chatId.beginsWith(auth.uid + '_'))",
+        "messages": {
+          "$messageId": {
+            ".validate": "newData.hasChildren(['sender', 'receiver', 'message', 'type', 'timestamp']) && newData.child('sender').val() == auth.uid"
+          }
+        }
+      }
+    },
+
+    "presence": {
+      "$uid": {
+        ".read": "auth != null",
+        ".write": "auth != null && auth.uid == $uid"
+      }
+    },
+
+    "typing": {
+      "$chatId": {
+        ".read": "auth != null",
+        ".write": "auth != null"
+      }
+    }
+  }
+}

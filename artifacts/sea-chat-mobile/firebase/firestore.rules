@@ -1,0 +1,15 @@
+rules_version = '2';
+
+// Firestore is NOT used as the primary message store for SEA Chat Support —
+// messages live in Realtime Database. This rule file exists only to LOCK DOWN
+// Firestore so that nothing can be read or written by clients in case it is
+// accidentally provisioned later. Replace this file if you start using
+// Firestore for real features.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
