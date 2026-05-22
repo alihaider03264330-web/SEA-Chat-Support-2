@@ -1901,41 +1901,60 @@ export default function ChatScreen() {
           return (
             <View
               key={u.id}
-              style={[styles.sendingBanner, {
-                borderTopWidth: 2,
-                borderTopColor: isError ? "#dc2626" : SEA.navyMid,
-                paddingVertical: 10,
-              }]}
+              style={[
+                styles.sendingBanner,
+                isError && { backgroundColor: "#FEF2F2", borderTopColor: "rgba(220,38,38,0.25)" },
+              ]}
             >
-              {isError ? (
-                <Feather name="alert-circle" size={20} color="#dc2626" />
-              ) : (
-                <ActivityIndicator size="small" color={SEA.navyMid} />
-              )}
-              <View style={{ flex: 1 }}>
+              <View style={{
+                width: 32, height: 32, borderRadius: 16,
+                backgroundColor: isError ? "rgba(220,38,38,0.10)" : "rgba(10,31,77,0.08)",
+                alignItems: "center", justifyContent: "center",
+              }}>
+                {isError ? (
+                  <Feather name="alert-circle" size={18} color="#dc2626" />
+                ) : (
+                  <ActivityIndicator size="small" color={SEA.navyMid} />
+                )}
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                  <Text style={styles.sendingBannerText} numberOfLines={1}>
-                    {isError ? `Failed: ${u.fileName}` : `${label} · ${u.fileName}`}
+                  <Text
+                    style={[styles.sendingBannerText, isError && { color: "#dc2626" }]}
+                    numberOfLines={1}
+                  >
+                    {isError ? `Failed · ${u.fileName}` : `${label} · ${u.fileName}`}
                   </Text>
-                  <Text style={{ fontFamily: "Inter_700Bold", fontSize: 14, color: isError ? "#dc2626" : SEA.navyMid }}>
+                  <Text style={{
+                    fontFamily: "Inter_700Bold",
+                    fontSize: 13,
+                    color: isError ? "#dc2626" : SEA.navyMid,
+                    marginLeft: 8,
+                    minWidth: 36,
+                    textAlign: "right",
+                  }}>
                     {isError ? "!" : `${u.percent}%`}
                   </Text>
                 </View>
                 <View style={styles.progressBar}>
                   <View style={[styles.progressFill, {
                     width: `${u.percent}%`,
-                    backgroundColor: isError ? "#dc2626" : undefined,
+                    backgroundColor: isError ? "#dc2626" : SEA.navyMid,
                   }]} />
                 </View>
               </View>
               {!isError && (
                 <Pressable
                   onPress={() => cancelUpload(u.id)}
-                  style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#dc2626", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, marginLeft: 8 }}
+                  style={({ pressed }) => ([{
+                    width: 32, height: 32, borderRadius: 16,
+                    backgroundColor: "rgba(220,38,38,0.10)",
+                    alignItems: "center", justifyContent: "center",
+                    opacity: pressed ? 0.6 : 1,
+                  }])}
                   hitSlop={8}
                 >
-                  <Feather name="x" size={13} color="#fff" />
-                  <Text style={{ color: "#fff", fontFamily: "Inter_600SemiBold", fontSize: 12 }}>Cancel</Text>
+                  <Feather name="x" size={16} color="#dc2626" />
                 </Pressable>
               )}
             </View>
@@ -1955,14 +1974,23 @@ export default function ChatScreen() {
         {/* Multi-image batch upload banner — shows aggregate progress across
             all images in the batch and lets the user cancel the whole batch. */}
         {multiUpload && (
-          <View style={[styles.sendingBanner, { borderTopWidth: 2, borderTopColor: SEA.navyMid, paddingVertical: 10 }]}>
-            <ActivityIndicator size="small" color={SEA.navyMid} />
-            <View style={{ flex: 1 }}>
+          <View style={styles.sendingBanner}>
+            <View style={{
+              width: 32, height: 32, borderRadius: 16,
+              backgroundColor: "rgba(10,31,77,0.08)",
+              alignItems: "center", justifyContent: "center",
+            }}>
+              <ActivityIndicator size="small" color={SEA.navyMid} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
                 <Text style={styles.sendingBannerText} numberOfLines={1}>
-                  Sending {multiUpload.total} images
+                  Sending {multiUpload.total} {multiUpload.total === 1 ? "image" : "images"}
                 </Text>
-                <Text style={{ fontFamily: "Inter_700Bold", fontSize: 14, color: SEA.navyMid }}>
+                <Text style={{
+                  fontFamily: "Inter_700Bold", fontSize: 13, color: SEA.navyMid,
+                  marginLeft: 8, minWidth: 36, textAlign: "right",
+                }}>
                   {multiUpload.percent}%
                 </Text>
               </View>
@@ -1972,11 +2000,15 @@ export default function ChatScreen() {
             </View>
             <Pressable
               onPress={() => { multiUploadAbortRef.current?.abort(); }}
-              style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#dc2626", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, marginLeft: 8 }}
+              style={({ pressed }) => ([{
+                width: 32, height: 32, borderRadius: 16,
+                backgroundColor: "rgba(220,38,38,0.10)",
+                alignItems: "center", justifyContent: "center",
+                opacity: pressed ? 0.6 : 1,
+              }])}
               hitSlop={8}
             >
-              <Feather name="x" size={13} color="#fff" />
-              <Text style={{ color: "#fff", fontFamily: "Inter_600SemiBold", fontSize: 12 }}>Cancel</Text>
+              <Feather name="x" size={16} color="#dc2626" />
             </Pressable>
           </View>
         )}
@@ -2168,16 +2200,32 @@ const styles = StyleSheet.create({
   headerStatus: { fontFamily: "Inter_400Regular", fontSize: 12, color: "rgba(255,255,255,0.75)" },
   messageList: { paddingHorizontal: 8, paddingTop: 10, paddingBottom: 6, flexGrow: 1, justifyContent: "flex-end" },
   sendingBanner: {
-    flexDirection: "row", alignItems: "center", gap: 8,
-    backgroundColor: "#FFF", borderTopWidth: 1, borderTopColor: "#E2E8F0",
-    paddingHorizontal: 16, paddingVertical: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "#F4F6FB",
+    borderTopWidth: 1,
+    borderTopColor: "rgba(10, 31, 77, 0.08)",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
-  sendingBannerText: { fontFamily: "Inter_500Medium", fontSize: 13, color: SEA.navyMid },
+  sendingBannerText: {
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 13,
+    color: SEA.navyMid,
+    letterSpacing: 0.1,
+  },
   progressBar: {
-    height: 5, backgroundColor: "#E2E8F0", borderRadius: 3, marginTop: 5, overflow: "hidden",
+    height: 6,
+    backgroundColor: "rgba(10, 31, 77, 0.10)",
+    borderRadius: 3,
+    marginTop: 4,
+    overflow: "hidden",
   },
   progressFill: {
-    height: 5, backgroundColor: "#22c55e", borderRadius: 3,
+    height: 6,
+    backgroundColor: SEA.navyMid,
+    borderRadius: 3,
   },
   dateSep: { flexDirection: "row", alignItems: "center", justifyContent: "center", marginVertical: 12, paddingHorizontal: 8 },
   dateSepLine: { width: 0, height: 0 },

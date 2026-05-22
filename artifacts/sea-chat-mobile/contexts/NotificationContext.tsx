@@ -22,19 +22,40 @@ import { useAuth } from "@/contexts/AuthContext";
 const IS_EXPO_GO = Constants.appOwnership === "expo";
 
 if (!IS_EXPO_GO) {
-  // Always surface the system heads-up banner + sound, even when the app is in
-  // the foreground. The in-app banner is nice but not guaranteed (depends on
-  // socket connectivity); the OS banner gives a hard guarantee the user sees
-  // an alert for every incoming message. iOS calls these "alerts", Android
-  // "heads-up notifications" — both controlled by the flags below.
+  // Foreground notification handler. We need TWO different behaviours:
+  //
+  //  • Message notifications  → loud heads-up banner + sound + badge
+  //  • Upload-progress         → completely silent, no banner, no sound,
+  //    no list entry beyond the persistent ongoing notification itself.
+  //
+  // The uploadManager tags its notifications with data.kind === "upload-progress"
+  // (and "upload-complete"/"upload-error" for terminal states). We branch on
+  // that tag here so progress updates never trigger the loud alert pipeline
+  // — that was causing the "buzzing every 1%" symptom and throttling
+  // upload speed because every alert ran the foreground notification UI.
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowAlert: true,
-      shouldPlaySound: true,
-      shouldSetBadge: true,
-      shouldShowBanner: true,
-      shouldShowList: true,
-    }),
+    handleNotification: async (notification) => {
+      const kind = (notification.request.content.data as { kind?: string } | undefined)?.kind;
+      if (kind === "upload-progress") {
+        // Silent — the notification is already visible in the shade as a
+        // sticky ongoing entry; we just don't want to re-alert on each tick.
+        return {
+          shouldShowAlert: false,
+          shouldPlaySound: false,
+          shouldSetBadge: false,
+          shouldShowBanner: false,
+          shouldShowList: false,
+        };
+      }
+      // Default (incoming chat messages, etc.) — loud heads-up.
+      return {
+        shouldShowAlert: true,
+        shouldPlaySound: true,
+        shouldSetBadge: true,
+        shouldShowBanner: true,
+        shouldShowList: true,
+      };
+    },
   });
 }
 
@@ -209,8 +230,12 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         }
 
         const socket = socketRef.current;
+        // Re-join the user's personal room. The API server emits new-message
+        // events into room `user:${receiverId}`, so the room name MUST be
+        // prefixed with `user:` — joining just the bare id silently drops
+        // every incoming notification.
         if (socket?.connected) {
-          socket.emit("join", String(user.id));
+          socket.emit("join", `user:${user.id}`);
         } else if (socket && !socket.connected) {
           socket.connect();
         }
@@ -281,12 +306,16 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     });
     socketRef.current = socket;
 
+    // The API server emits new-message events to `io.to('user:${receiverId}')`
+    // — see artifacts/api-server/src/routes/messages.ts. The room name MUST
+    // include the `user:` prefix or none of the foreground in-app banners
+    // (or any other server-pushed events targeting this user) will fire.
     socket.on("connect", () => {
-      socket.emit("join", String(user.id));
+      socket.emit("join", `user:${user.id}`);
     });
 
     socket.on("reconnect", () => {
-      socket.emit("join", String(user.id));
+      socket.emit("join", `user:${user.id}`);
     });
 
     socket.on("new_message", async (msg: {
