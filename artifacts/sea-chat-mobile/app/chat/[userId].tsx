@@ -795,7 +795,17 @@ const MessageBubble = React.memo(function MessageBubble({
               <Text
                 style={[
                   styles.pdfLabel,
-                  { color: isMine ? SEA.white : SEA.textPrimary, fontSize: scaleFont(13), lineHeight: scaleFont(18) },
+                  {
+                    // On light/white bubbles use a strong, high-contrast navy
+                    // with bold weight so the filename reads cleanly against
+                    // the cream-white background — the previous textPrimary
+                    // looked washed out on bright Android displays.
+                    color: isMine ? SEA.white : "#0A1F4D",
+                    fontFamily: "Inter_700Bold",
+                    fontSize: scaleFont(14),
+                    lineHeight: scaleFont(19),
+                    letterSpacing: 0.1,
+                  },
                 ]}
                 numberOfLines={2}
                 ellipsizeMode="middle"
@@ -806,11 +816,11 @@ const MessageBubble = React.memo(function MessageBubble({
                   recipient knows the file weight before tapping. */}
               <Text
                 style={{
-                  color: isMine ? "rgba(255,255,255,0.7)" : SEA.textSecondary,
-                  fontSize: 11,
-                  marginTop: 2,
+                  color: isMine ? "rgba(255,255,255,0.75)" : "#475569",
+                  fontSize: 11.5,
+                  marginTop: 3,
                   fontFamily: "Inter_500Medium",
-                  letterSpacing: 0.2,
+                  letterSpacing: 0.3,
                 }}
                 numberOfLines={1}
               >
@@ -1990,7 +2000,10 @@ export default function ChatScreen() {
             }}
             style={({ pressed }) => ([
               styles.scrollFab,
-              { bottom: 14 + (activeUploads.length * 56) + (multiUpload ? 56 : 0) },
+              // Each new upload card is ~70 px body + 8 px top margin = ~78 px.
+              // Bump the FAB above the entire stack so it never overlaps an
+              // in-flight upload card or its cancel button.
+              { bottom: 14 + (activeUploads.length * 78) + (multiUpload ? 64 : 0) },
               pressed && { opacity: 0.82, transform: [{ scale: 0.96 }] },
             ])}
             hitSlop={6}
@@ -2007,68 +2020,75 @@ export default function ChatScreen() {
             away from this screen. */}
         {activeUploads.map((u) => {
           const isError = u.status === "error";
-          const label =
-            u.fileType === "image" ? "Sending image" :
-            u.fileType === "video" ? "Sending video" :
-            u.fileType === "pdf" ? "Sending file" :
-            "Sending voice note";
+          const isDone = u.status === "done";
+          const typeMeta: { icon: React.ComponentProps<typeof Feather>["name"]; label: string } =
+            u.fileType === "image" ? { icon: "image", label: "Photo" } :
+            u.fileType === "video" ? { icon: "video", label: "Video" } :
+            u.fileType === "pdf" ? { icon: "file-text", label: "Document" } :
+            { icon: "mic", label: "Voice note" };
+          const sizeLabel = formatFileSize(u.fileSize ?? null);
+          const subtitle = isError
+            ? (u.error ? u.error.slice(0, 80) : "Failed to send")
+            : isDone
+            ? "Sent"
+            : sizeLabel
+            ? `${typeMeta.label} · ${sizeLabel} · ${u.percent}%`
+            : `${typeMeta.label} · ${u.percent}%`;
           return (
             <View
               key={u.id}
               style={[
-                styles.sendingBanner,
-                isError && { backgroundColor: "#FEF2F2", borderTopColor: "rgba(220,38,38,0.25)" },
+                styles.uploadCard,
+                isError && { backgroundColor: "#FEF2F2", borderColor: "rgba(220,38,38,0.30)" },
+                isDone && { backgroundColor: "#ECFDF5", borderColor: "rgba(16,185,129,0.30)" },
               ]}
             >
-              <View style={{
-                width: 32, height: 32, borderRadius: 16,
-                backgroundColor: isError ? "rgba(220,38,38,0.10)" : "rgba(10,31,77,0.08)",
-                alignItems: "center", justifyContent: "center",
-              }}>
-                {isError ? (
-                  <Feather name="alert-circle" size={18} color="#dc2626" />
-                ) : (
-                  <ActivityIndicator size="small" color={SEA.navyMid} />
-                )}
+              <View style={[
+                styles.uploadIconWrap,
+                isError && { backgroundColor: "rgba(220,38,38,0.12)" },
+                isDone && { backgroundColor: "rgba(16,185,129,0.15)" },
+              ]}>
+                <Feather
+                  name={isError ? "alert-circle" : isDone ? "check" : typeMeta.icon}
+                  size={20}
+                  color={isError ? "#dc2626" : isDone ? "#059669" : SEA.navyMid}
+                />
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                   <Text
-                    style={[styles.sendingBannerText, isError && { color: "#dc2626" }]}
+                    style={[styles.uploadCardTitle, isError && { color: "#991B1B" }, isDone && { color: "#065F46" }]}
                     numberOfLines={1}
+                    ellipsizeMode="middle"
                   >
-                    {isError ? `Failed · ${u.fileName}` : `${label} · ${u.fileName}`}
+                    {u.fileName}
                   </Text>
-                  <Text style={{
-                    fontFamily: "Inter_700Bold",
-                    fontSize: 13,
-                    color: isError ? "#dc2626" : SEA.navyMid,
-                    marginLeft: 8,
-                    minWidth: 36,
-                    textAlign: "right",
-                  }}>
-                    {isError ? "!" : `${u.percent}%`}
-                  </Text>
+                  {!isError && !isDone && (
+                    <Text style={styles.uploadCardPercent}>
+                      {u.percent}%
+                    </Text>
+                  )}
                 </View>
-                <View style={styles.progressBar}>
-                  <View style={[styles.progressFill, {
-                    width: `${u.percent}%`,
-                    backgroundColor: isError ? "#dc2626" : SEA.navyMid,
-                  }]} />
-                </View>
+                <Text
+                  style={[styles.uploadCardSub, isError && { color: "#dc2626" }, isDone && { color: "#059669" }]}
+                  numberOfLines={1}
+                >
+                  {subtitle}
+                </Text>
+                {!isError && !isDone && (
+                  <View style={styles.progressBar}>
+                    <View style={[styles.progressFill, { width: `${Math.max(2, u.percent)}%` }]} />
+                  </View>
+                )}
               </View>
-              {!isError && (
+              {!isError && !isDone && (
                 <Pressable
                   onPress={() => cancelUpload(u.id)}
-                  style={({ pressed }) => ([{
-                    width: 32, height: 32, borderRadius: 16,
-                    backgroundColor: "rgba(220,38,38,0.10)",
-                    alignItems: "center", justifyContent: "center",
-                    opacity: pressed ? 0.6 : 1,
-                  }])}
-                  hitSlop={8}
+                  style={({ pressed }) => ([styles.uploadCancelBtn, pressed && { opacity: 0.6 }])}
+                  hitSlop={10}
+                  accessibilityLabel="Cancel upload"
                 >
-                  <Feather name="x" size={16} color="#dc2626" />
+                  <Feather name="x" size={18} color="#dc2626" />
                 </Pressable>
               )}
             </View>
@@ -2339,6 +2359,65 @@ const styles = StyleSheet.create({
     borderTopColor: "rgba(10, 31, 77, 0.08)",
     paddingHorizontal: 14,
     paddingVertical: 10,
+  },
+  uploadCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "rgba(10, 31, 77, 0.12)",
+    borderRadius: 14,
+    marginHorizontal: 10,
+    marginTop: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    shadowColor: "#0A1F4D",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.10,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  uploadIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: "rgba(10,31,77,0.08)",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  uploadCardTitle: {
+    fontFamily: "Inter_700Bold",
+    fontSize: 13.5,
+    color: "#0A1F4D",
+    letterSpacing: 0.1,
+    flex: 1,
+    marginRight: 8,
+  },
+  uploadCardPercent: {
+    fontFamily: "Inter_700Bold",
+    fontSize: 13,
+    color: "#142D6A",
+    minWidth: 38,
+    textAlign: "right",
+    fontVariant: ["tabular-nums"],
+  },
+  uploadCardSub: {
+    fontFamily: "Inter_500Medium",
+    fontSize: 11.5,
+    color: "#475569",
+    marginTop: 2,
+    letterSpacing: 0.2,
+  },
+  uploadCancelBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "rgba(220,38,38,0.10)",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
   sendingBannerText: {
     fontFamily: "Inter_600SemiBold",

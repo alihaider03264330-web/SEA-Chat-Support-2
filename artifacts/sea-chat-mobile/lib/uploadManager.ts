@@ -41,11 +41,39 @@ function snapshotPublic(u: InternalUpload): ActiveUpload {
   return pub;
 }
 
-function emit(): void {
+let _emitTimer: ReturnType<typeof setTimeout> | null = null;
+let _emitPending = false;
+const EMIT_THROTTLE_MS = 150;
+
+function doEmit(): void {
   const snap = Array.from(_uploads.values()).map(snapshotPublic);
   for (const l of _listeners) {
     try { l(snap); } catch {}
   }
+}
+
+// Throttled emit. Native upload progress callbacks fire ~10×/sec. Without
+// throttling, each tick forces React to re-render the entire chat screen
+// (2000+ LOC), which throttles the JS thread enough to noticeably slow the
+// actual upload (uploadAsync's native progress dispatch is itself queued on
+// the JS bridge). 150 ms feels live to the eye but gives React ~6 fps of
+// state churn instead of 60+.
+function emit(immediate = false): void {
+  if (immediate) {
+    if (_emitTimer) { clearTimeout(_emitTimer); _emitTimer = null; }
+    _emitPending = false;
+    doEmit();
+    return;
+  }
+  if (_emitTimer) { _emitPending = true; return; }
+  doEmit();
+  _emitTimer = setTimeout(() => {
+    _emitTimer = null;
+    if (_emitPending) {
+      _emitPending = false;
+      doEmit();
+    }
+  }, EMIT_THROTTLE_MS);
 }
 
 /**
@@ -79,7 +107,7 @@ export function cancelUpload(id: string): void {
   try { u.abort.abort(); } catch {}
   _uploads.delete(id);
   clearUploadNotification(id).catch(() => {});
-  emit();
+  emit(true);
 }
 
 export interface StartUploadOpts {
@@ -127,7 +155,7 @@ export function startUpload(opts: StartUploadOpts): string {
     abort,
   };
   _uploads.set(id, internal);
-  emit();
+  emit(true);
 
   // Fire the persistent notification immediately. This is what keeps the
   // process alive longer on Android when the app is backgrounded.
@@ -179,18 +207,18 @@ export function startUpload(opts: StartUploadOpts): string {
         if (cur) {
           cur.status = "error";
           cur.error = pushErr instanceof Error ? pushErr.message : "Failed to send message after upload";
-          emit();
+          emit(true);
         }
         clearUploadNotification(id).catch(() => {});
         // Leave it in the map briefly so subscribers can show the error, then clean up
-        setTimeout(() => { _uploads.delete(id); emit(); }, 8000);
+        setTimeout(() => { _uploads.delete(id); emit(true); }, 8000);
         return;
       }
 
       // Success — mark done, briefly show in UI, then clean up.
       stillActive.status = "done";
       stillActive.percent = 100;
-      emit();
+      emit(true);
 
       clearUploadNotification(id).catch(() => {});
       // Only flash a "complete" notification if the app is NOT in the foreground —
@@ -200,7 +228,7 @@ export function startUpload(opts: StartUploadOpts): string {
       }
 
       // Remove from manager after a short delay so the "sent" state can render
-      setTimeout(() => { _uploads.delete(id); emit(); }, 1500);
+      setTimeout(() => { _uploads.delete(id); emit(true); }, 1500);
     } catch (err) {
       const cur = _uploads.get(id);
       if (!cur) return;
@@ -208,13 +236,13 @@ export function startUpload(opts: StartUploadOpts): string {
       const wasCancelled = cur.status === "cancelled" || msg.toLowerCase().includes("cancel");
       if (wasCancelled) {
         _uploads.delete(id);
-        emit();
+        emit(true);
         clearUploadNotification(id).catch(() => {});
         return;
       }
       cur.status = "error";
       cur.error = msg || "Upload failed";
-      emit();
+      emit(true);
       clearUploadNotification(id).catch(() => {});
       // Notify the user with a heads-up that the upload failed even if app is backgrounded
       if (Platform.OS === "android") {
@@ -228,7 +256,7 @@ export function startUpload(opts: StartUploadOpts): string {
         }).catch(() => {});
       }
       // Keep error visible for 10s, then drop
-      setTimeout(() => { _uploads.delete(id); emit(); }, 10_000);
+      setTimeout(() => { _uploads.delete(id); emit(true); }, 10_000);
     }
   })();
 
