@@ -1108,8 +1108,13 @@ export default function ChatScreen() {
           edited: val.edited ?? false,
           replyTo: val.replyTo ?? null,
         }))
-        .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
-        .reverse();
+        // Strict ASCENDING by timestamp (oldest first, newest last). The
+        // FlatList is NOT inverted, so the last item in `msgs` renders at
+        // the visual bottom of the chat — exactly where new messages should
+        // appear in WhatsApp-style chat. Do NOT .reverse() here; reversing
+        // puts the newest message at index 0 which then renders at the TOP
+        // of the screen (the previous bug).
+        .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
 
       setMessages(msgs);
 
