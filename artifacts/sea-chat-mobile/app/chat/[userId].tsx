@@ -907,7 +907,14 @@ const MessageBubble = React.memo(function MessageBubble({
         >
           {ReplyQuote}
           <Pressable onPress={playVoice} style={styles.voiceRow} disabled={loadingVoice}>
-            <View style={[styles.playBtn, { backgroundColor: isMine ? "rgba(255,255,255,0.2)" : SEA.navyMid }]}>
+            {/* Voice controls are theme-aware: in LIGHT mode mine bubble is light
+                green (#D9FDD3), so play btn / waveform / label must be DARK to be
+                visible. In DARK mode mine bubble is navy, so they stay light. */}
+            <View style={[styles.playBtn, {
+              backgroundColor: isDark
+                ? (isMine ? "rgba(255,255,255,0.2)" : SEA.navyMid)
+                : (isMine ? SEA.navy : SEA.navyMid),
+            }]}>
               {loadingVoice ? (
                 <ActivityIndicator size="small" color={SEA.white} />
               ) : (
@@ -922,13 +929,20 @@ const MessageBubble = React.memo(function MessageBubble({
                     styles.bar,
                     {
                       height: 8 + Math.sin((i + 1) * 0.8) * 10,
-                      backgroundColor: isMine ? "rgba(255,255,255,0.6)" : SEA.navyLight,
+                      backgroundColor: isDark
+                        ? (isMine ? "rgba(255,255,255,0.6)" : SEA.navyLight)
+                        : (isMine ? "rgba(10,31,77,0.55)" : SEA.navyLight),
                     },
                   ]}
                 />
               ))}
             </View>
-            <Text style={[styles.voiceLabel, { color: isMine ? "rgba(255,255,255,0.8)" : SEA.textSecondary }]}>
+            <Text style={[styles.voiceLabel, {
+              color: isDark
+                ? (isMine ? "rgba(255,255,255,0.8)" : SEA.textSecondary)
+                : (isMine ? "#0A1F4D" : SEA.textSecondary),
+              fontWeight: "600",
+            }]}>
               Voice
             </Text>
           </Pressable>
@@ -1759,24 +1773,35 @@ export default function ChatScreen() {
               Font Size
             </Text>
 
-            {/* Segmented Small / Medium / Large */}
+            {/* Segmented XS / S / Regular / M / L / XL — 6 accessibility presets. */}
             <View style={{
               flexDirection: "row",
               backgroundColor: themeColors.surfaceAlt,
               borderRadius: 10,
               padding: 3,
-              gap: 3,
+              gap: 2,
+              flexWrap: "nowrap",
             }}>
-              {(["small", "medium", "large"] as FontSize[]).map((size) => {
+              {(["xs", "small", "regular", "medium", "large", "xl"] as FontSize[]).map((size) => {
                 const active = fontSize === size;
-                const label = size === "small" ? "S" : size === "medium" ? "M" : "L";
-                const fontSz = size === "small" ? 12 : size === "medium" ? 15 : 18;
+                const label =
+                  size === "xs" ? "XS" :
+                  size === "small" ? "S" :
+                  size === "regular" ? "R" :
+                  size === "medium" ? "M" :
+                  size === "large" ? "L" : "XL";
+                const fontSz =
+                  size === "xs" ? 10 :
+                  size === "small" ? 11 :
+                  size === "regular" ? 13 :
+                  size === "medium" ? 15 :
+                  size === "large" ? 17 : 19;
                 return (
                   <Pressable
                     key={size}
                     onPress={() => { setFontSize(size); Haptics.selectionAsync(); }}
                     style={{
-                      flex: 1, paddingVertical: 8,
+                      flex: 1, paddingVertical: 8, paddingHorizontal: 2,
                       borderRadius: 7,
                       backgroundColor: active ? themeColors.accent : "transparent",
                       alignItems: "center",
@@ -1793,6 +1818,12 @@ export default function ChatScreen() {
                 );
               })}
             </View>
+            <Text style={{
+              marginTop: 6, fontFamily: "Inter_500Medium", fontSize: 10,
+              color: themeColors.textMuted, textAlign: "center",
+            }}>
+              XS · Small · Regular · Medium · Large · XL
+            </Text>
             <Text style={{
               marginTop: 10,
               fontFamily: "Inter_400Regular", fontSize: 11,

@@ -2,13 +2,20 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 export type ThemeMode = "light" | "dark";
-export type FontSize = "small" | "medium" | "large";
+// 6-step accessibility presets. Old persisted values ("small"/"medium"/"large")
+// are still accepted on hydration and map to the equivalent new key.
+export type FontSize = "xs" | "small" | "regular" | "medium" | "large" | "xl";
 
 const FONT_SCALE: Record<FontSize, number> = {
+  xs: 0.78,
   small: 0.88,
-  medium: 1.0,
-  large: 1.18,
+  regular: 1.0,
+  medium: 1.1,
+  large: 1.22,
+  xl: 1.4,
 };
+
+const ALL_FONT_SIZES: FontSize[] = ["xs", "small", "regular", "medium", "large", "xl"];
 
 interface ThemePalette {
   bg: string;
@@ -82,7 +89,7 @@ const KEY_SIZE = "sea_font_size";
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>("light");
-  const [fontSize, setFontSizeState] = useState<FontSize>("medium");
+  const [fontSize, setFontSizeState] = useState<FontSize>("regular");
 
   useEffect(() => {
     (async () => {
@@ -90,7 +97,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         const m = await AsyncStorage.getItem(KEY_MODE);
         if (m === "dark" || m === "light") setModeState(m);
         const s = await AsyncStorage.getItem(KEY_SIZE);
-        if (s === "small" || s === "medium" || s === "large") setFontSizeState(s);
+        // Accept any of the 6 new sizes. Legacy "medium" (previously the 1.0
+        // scale) is remapped to "regular" so existing users keep their default.
+        if (s === "medium") setFontSizeState("regular");
+        else if (s && (ALL_FONT_SIZES as string[]).includes(s)) setFontSizeState(s as FontSize);
       } catch {}
     })();
   }, []);

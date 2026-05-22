@@ -22,21 +22,19 @@ import { useAuth } from "@/contexts/AuthContext";
 const IS_EXPO_GO = Constants.appOwnership === "expo";
 
 if (!IS_EXPO_GO) {
-  // When the app is in the FOREGROUND, suppress the system notification alert
-  // because we already show an in-app banner via socket. When the app is in
-  // the background or killed, the OS delivers the alert automatically from
-  // FCM/APNs — this handler is not invoked in those states.
+  // Always surface the system heads-up banner + sound, even when the app is in
+  // the foreground. The in-app banner is nice but not guaranteed (depends on
+  // socket connectivity); the OS banner gives a hard guarantee the user sees
+  // an alert for every incoming message. iOS calls these "alerts", Android
+  // "heads-up notifications" — both controlled by the flags below.
   Notifications.setNotificationHandler({
-    handleNotification: async () => {
-      const isActive = AppState.currentState === "active";
-      return {
-        shouldShowAlert: !isActive,
-        shouldPlaySound: !isActive,
-        shouldSetBadge: true,
-        shouldShowBanner: !isActive,
-        shouldShowList: true,
-      };
-    },
+    handleNotification: async () => ({
+      shouldShowAlert: true,
+      shouldPlaySound: true,
+      shouldSetBadge: true,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    }),
   });
 }
 
