@@ -53,6 +53,12 @@ import {
 } from "@/lib/uploadNotification";
 import { uploadToFirebaseStorageNative as uploadToFirebaseStorage } from "@/lib/firebaseStorageUploadNative";
 import { uploadFileNative } from "@/lib/nativeUpload";
+import {
+  startUpload as umStartUpload,
+  cancelUpload as umCancelUpload,
+  subscribe as umSubscribe,
+  type ActiveUpload,
+} from "@/lib/uploadManager";
 
 import SEA from "@/constants/colors";
 import { getChatId, rtdb } from "@/lib/firebase";
@@ -1028,6 +1034,27 @@ export default function ChatScreen() {
   const uploadCancelledRef = useRef(false);
   const audioModeReadyRef = useRef(false);
 
+  // Active background uploads for THIS chat, mirrored from the module-level
+  // UploadManager. Uploads continue running even when this screen unmounts —
+  // the subscription just keeps the banner UI in sync while we're mounted.
+  const [activeUploads, setActiveUploads] = useState<ActiveUpload[]>([]);
+
+  // Local-only banner state for the multi-image batch flow (parallel uploads
+  // that must be assembled into a single bundled "images" message, so they
+  // can't go through the per-file UploadManager). Lives in component state
+  // because it does not need to survive unmount — multi-image is a foreground
+  // operation that aggregates and sends one message at the end.
+  const multiUploadAbortRef = useRef<AbortController | null>(null);
+  const [multiUpload, setMultiUpload] = useState<{ total: number; percent: number } | null>(null);
+  useEffect(() => {
+    if (!user || !userId) return;
+    const myChatId = getChatId(String(user.id), String(userId));
+    const unsub = umSubscribe((all) => {
+      setActiveUploads(all.filter((u) => u.chatId === myChatId));
+    });
+    return unsub;
+  }, [user, userId]);
+
   useEffect(() => {
     if (!userId) return;
     setActiveChatId(String(userId));
@@ -1136,9 +1163,20 @@ export default function ChatScreen() {
       }
     }, [user, userId]);
 
-  const cancelUpload = useCallback(async () => {
+  const cancelUpload = useCallback(async (uploadId?: string) => {
+    // Cancel a specific upload, or — if no id given — every active upload for
+    // this chat (used when the user taps the single "Cancel" button on the
+    // first-active banner; matches the old single-upload UX).
+    if (uploadId) {
+      umCancelUpload(uploadId);
+    } else if (user && userId) {
+      const myChatId = getChatId(String(user.id), String(userId));
+      for (const u of activeUploads.filter((a) => a.chatId === myChatId)) {
+        umCancelUpload(u.id);
+      }
+    }
     uploadCancelledRef.current = true;
-    // Stop any in-flight chunk upload
+    // Stop any in-flight chunk upload (legacy paths — voice notes)
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
@@ -1366,60 +1404,28 @@ export default function ChatScreen() {
     fileSize?: number,
   ) => {
     if (!user) return;
-    if (isProcessingQueueRef.current) return;
-    isProcessingQueueRef.current = true;
-    uploadCancelledRef.current = false;
-    setSending(true);
-    setSendingType(fileType);
-    setUploadProgress({ loaded: 0, total: 100, percent: 1 });
-
+    // Fire-and-forget: hand the upload to the module-level UploadManager so
+    // it survives this screen unmounting, app backgrounding, and screen lock.
+    // We do NOT await — the manager streams the file natively, shows a
+    // persistent OS notification with progress, and pushes the resulting
+    // message to RTDB on its own. The active-uploads subscription above
+    // keeps the in-chat banner in sync while we're mounted.
     const chatId = getChatId(String(user.id), String(userId));
-    const timestamp = new Date().toISOString();
-    const uploadId = `up_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-    const abortCtrl = new AbortController();
-    abortControllerRef.current = abortCtrl;
+    const currentReply = replyToRef.current;
+    replyToRef.current = null;
+    setReplyTo(null);
 
-    try {
-      const fb = await uploadToFirebaseStorage(
-        uri, uploadId, name, fileType, mimeType,
-        (progress) => setUploadProgress(progress),
-        abortCtrl.signal
-      );
-
-      if (uploadCancelledRef.current) return;
-
-      setUploadProgress({ loaded: 100, total: 100, percent: 100 });
-      const resolvedFileName = name || fb.fileName || null;
-      const currentReply = replyToRef.current;
-      replyToRef.current = null;
-      setReplyTo(null);
-
-      const fbBody: Record<string, unknown> = {
-        sender: String(user.id),
-        receiver: String(userId),
-        message: fb.url,
-        type: fileType,
-        fileName: resolvedFileName,
-        isSeen: false,
-        timestamp,
-      };
-      if (typeof fileSize === "number" && fileSize > 0) fbBody.fileSize = fileSize;
-      if (currentReply) fbBody.replyTo = currentReply;
-
-      trackPush(push(ref(rtdb, `/chats/${chatId}/messages`), fbBody));
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : "";
-      const isCancelled = errMsg.includes("cancelled") || errMsg.includes("aborted");
-      if (!isCancelled) {
-        Alert.alert("Upload Failed", errMsg || "Could not upload the file. Please check your connection and try again.");
-      }
-    } finally {
-      abortControllerRef.current = null;
-      setSending(false);
-      setSendingType(null);
-      setUploadProgress(null);
-      isProcessingQueueRef.current = false;
-    }
+    umStartUpload({
+      chatId,
+      senderId: String(user.id),
+      receiverId: String(userId),
+      uri,
+      fileName: name,
+      fileType,
+      mimeType,
+      fileSize,
+      replyTo: currentReply ?? undefined,
+    });
   };
 
   const pickImage = async () => {
@@ -1444,44 +1450,64 @@ export default function ChatScreen() {
       return;
     }
 
-    // Multi-image: upload all, then send as single bundled "images" message with optional caption
-    if (!user || isProcessingQueueRef.current) return;
-    isProcessingQueueRef.current = true;
-    uploadCancelledRef.current = false;
-    setSending(true);
-    setSendingType("image");
-    setUploadProgress({ loaded: 0, total: 100, percent: 1 });
+    // Multi-image: upload all in PARALLEL (much faster than sequential), then
+    // assemble + send the bundled "images" message once they all complete.
+    // The whole batch runs in the background — leaving the chat does NOT
+    // cancel it. We use a one-off bridge here instead of the manager because
+    // the manager sends one message per upload; here we need a single
+    // "images" message after all N uploads finish.
+    if (!user) return;
     const caption = text.trim();
     setText("");
     const currentReply = replyToRef.current;
     replyToRef.current = null;
     setReplyTo(null);
-    const urls: string[] = [];
-    const names: string[] = [];
+
+    const chatId = getChatId(String(user.id), String(userId));
+    const timestamp = new Date().toISOString();
+    const assets = result.assets;
+    const tempIds = assets.map((_, i) => `multi_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`);
+
+    // Per-asset percent tracking → aggregate into one batch percent for the
+    // banner. Each callback fires from native code ~10x/sec; we recompute
+    // the average and update React state at most ~5x/sec via a throttle.
+    const perPct = new Array(assets.length).fill(0);
+    const abortCtrl = new AbortController();
+    multiUploadAbortRef.current = abortCtrl;
+    setMultiUpload({ total: assets.length, percent: 1 });
+
+    let lastUiAt = 0;
+    const updateBanner = () => {
+      const now = Date.now();
+      if (now - lastUiAt < 200) return;
+      lastUiAt = now;
+      const avg = Math.max(1, Math.round(perPct.reduce((a, b) => a + b, 0) / perPct.length));
+      setMultiUpload({ total: assets.length, percent: avg });
+    };
+
+    // Fire all uploads in parallel via createUploadTask. Each one streams
+    // natively, so 10 parallel uploads use ~0 MB of JS memory.
     try {
-      for (let i = 0; i < result.assets.length; i++) {
-        if (uploadCancelledRef.current) break;
-        const asset = result.assets[i];
-        const fname = asset.fileName ?? `image_${i + 1}.jpg`;
-        const uploadId = `up_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 8)}`;
-        const fb = await uploadToFirebaseStorage(
-          asset.uri,
-          uploadId,
-          fname,
-          "image",
-          asset.mimeType ?? "image/jpeg",
-          (p) => {
-            const overallPct = Math.round(((i + p.percent / 100) / result.assets.length) * 100);
-            setUploadProgress({ loaded: overallPct, total: 100, percent: overallPct });
-          },
-        );
-        urls.push(fb.url);
-        names.push(fb.fileName);
-      }
+      const results = await Promise.all(
+        assets.map((asset, i) =>
+          uploadToFirebaseStorage(
+            asset.uri,
+            tempIds[i],
+            asset.fileName ?? `image_${i + 1}.jpg`,
+            "image",
+            asset.mimeType ?? "image/jpeg",
+            (p) => {
+              perPct[i] = p.percent;
+              updateBanner();
+            },
+            abortCtrl.signal,
+          ),
+        ),
+      );
+      const urls = results.map((r) => r.url);
+      const names = results.map((r) => r.fileName);
       if (urls.length === 0) return;
 
-      const chatId = getChatId(String(user.id), String(userId));
-      const timestamp = new Date().toISOString();
       const payload: ImagesPayload = { urls, names, ...(caption ? { caption } : {}) };
       const messageBody = JSON.stringify(payload);
 
@@ -1496,14 +1522,15 @@ export default function ChatScreen() {
       };
       if (currentReply) fbImagesBody.replyTo = currentReply;
 
-      trackPush(push(ref(rtdb, `/chats/${chatId}/messages`), fbImagesBody));
+      await push(ref(rtdb, `/chats/${chatId}/messages`), fbImagesBody);
     } catch (err) {
-      Alert.alert("Upload Failed", err instanceof Error ? err.message : "Could not send images.");
+      const msg = err instanceof Error ? err.message : "";
+      if (!msg.toLowerCase().includes("cancel")) {
+        Alert.alert("Upload Failed", msg || "Could not send images.");
+      }
     } finally {
-      setSending(false);
-      setSendingType(null);
-      setUploadProgress(null);
-      isProcessingQueueRef.current = false;
+      multiUploadAbortRef.current = null;
+      setMultiUpload(null);
     }
   };
 
@@ -1859,27 +1886,92 @@ export default function ChatScreen() {
           }
         />
 
-        {sendingType && (
+        {/* One banner per active background upload for this chat. Multiple
+            uploads can run at once (e.g. user picks a video, then immediately
+            sends a PDF) and each gets its own progress + cancel button. The
+            uploads keep running in the background even if the user navigates
+            away from this screen. */}
+        {activeUploads.map((u) => {
+          const isError = u.status === "error";
+          const label =
+            u.fileType === "image" ? "Sending image" :
+            u.fileType === "video" ? "Sending video" :
+            u.fileType === "pdf" ? "Sending file" :
+            "Sending voice note";
+          return (
+            <View
+              key={u.id}
+              style={[styles.sendingBanner, {
+                borderTopWidth: 2,
+                borderTopColor: isError ? "#dc2626" : SEA.navyMid,
+                paddingVertical: 10,
+              }]}
+            >
+              {isError ? (
+                <Feather name="alert-circle" size={20} color="#dc2626" />
+              ) : (
+                <ActivityIndicator size="small" color={SEA.navyMid} />
+              )}
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                  <Text style={styles.sendingBannerText} numberOfLines={1}>
+                    {isError ? `Failed: ${u.fileName}` : `${label} · ${u.fileName}`}
+                  </Text>
+                  <Text style={{ fontFamily: "Inter_700Bold", fontSize: 14, color: isError ? "#dc2626" : SEA.navyMid }}>
+                    {isError ? "!" : `${u.percent}%`}
+                  </Text>
+                </View>
+                <View style={styles.progressBar}>
+                  <View style={[styles.progressFill, {
+                    width: `${u.percent}%`,
+                    backgroundColor: isError ? "#dc2626" : undefined,
+                  }]} />
+                </View>
+              </View>
+              {!isError && (
+                <Pressable
+                  onPress={() => cancelUpload(u.id)}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#dc2626", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, marginLeft: 8 }}
+                  hitSlop={8}
+                >
+                  <Feather name="x" size={13} color="#fff" />
+                  <Text style={{ color: "#fff", fontFamily: "Inter_600SemiBold", fontSize: 12 }}>Cancel</Text>
+                </Pressable>
+              )}
+            </View>
+          );
+        })}
+
+        {/* Legacy banner kept for voice notes which still go through the old
+            inline path (they're small and finish in <1s, so the in-screen
+            indicator is enough — no need for background-survival). */}
+        {sendingType === "voice" && activeUploads.length === 0 && (
+          <View style={[styles.sendingBanner, { borderTopWidth: 2, borderTopColor: SEA.navyMid, paddingVertical: 10 }]}>
+            <ActivityIndicator size="small" color={SEA.navyMid} />
+            <Text style={[styles.sendingBannerText, { flex: 1, marginLeft: 8 }]}>Sending voice note</Text>
+          </View>
+        )}
+
+        {/* Multi-image batch upload banner — shows aggregate progress across
+            all images in the batch and lets the user cancel the whole batch. */}
+        {multiUpload && (
           <View style={[styles.sendingBanner, { borderTopWidth: 2, borderTopColor: SEA.navyMid, paddingVertical: 10 }]}>
             <ActivityIndicator size="small" color={SEA.navyMid} />
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                <Text style={styles.sendingBannerText}>
-                  {sendingType === "image" ? "Sending image" :
-                   sendingType === "video" ? "Sending video" :
-                   sendingType === "pdf" ? "Sending file" :
-                   "Sending voice note"}
+                <Text style={styles.sendingBannerText} numberOfLines={1}>
+                  Sending {multiUpload.total} images
                 </Text>
                 <Text style={{ fontFamily: "Inter_700Bold", fontSize: 14, color: SEA.navyMid }}>
-                  {uploadProgress ? `${uploadProgress.percent}%` : "1%"}
+                  {multiUpload.percent}%
                 </Text>
               </View>
               <View style={styles.progressBar}>
-                <View style={[styles.progressFill, { width: uploadProgress ? `${uploadProgress.percent}%` : "1%" }]} />
+                <View style={[styles.progressFill, { width: `${multiUpload.percent}%` }]} />
               </View>
             </View>
             <Pressable
-              onPress={cancelUpload}
+              onPress={() => { multiUploadAbortRef.current?.abort(); }}
               style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#dc2626", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, marginLeft: 8 }}
               hitSlop={8}
             >

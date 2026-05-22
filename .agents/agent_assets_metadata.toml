@@ -1,20 +1,3 @@
 uploads = []
 generated = []
-
-[[outputs]]
-id = "thmMKs3rNaCFoTBE2z5ve"
-uri = "file://artifacts/sea-chat-mobile/release/sea-chat-credentials.txt"
-type = "text"
-title = "SEA Chat — Keystore credentials (alias, passwords, fingerprints)"
-
-[[outputs]]
-id = "ZA5gWSlNk-VLMRgtbYBxF"
-uri = "file://artifacts/sea-chat-mobile/release/sea-chat-signing-bundle.tar.gz"
-type = "unspecified"
-title = "SEA Chat signing bundle (keystore .jks + credentials.txt)"
-
-[[outputs]]
-id = "YdrA4Jof69yjjqayugms2"
-uri = "file://sea-chat-backup.zip"
-type = "unspecified"
-title = "SEA Chat — Full Project Backup (14 MB)"
+outputs = []
