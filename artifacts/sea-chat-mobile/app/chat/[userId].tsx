@@ -196,7 +196,10 @@ function getInitials(name: string) {
 
 function formatTime(ts: string) {
   const d = new Date(ts);
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  // 12-hour clock with AM/PM (e.g. "2:45 PM") to match the WhatsApp /
+  // tutor + student preference. `numeric` hour drops the leading zero so
+  // it reads "2:45 PM" instead of "02:45 PM".
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true });
 }
 
 function formatDateLabel(d: Date): string {
@@ -970,6 +973,15 @@ export default function ChatScreen() {
   const { user, token, apiBase } = useAuth();
   const { clearUnread, setActiveChatId } = useNotifications();
   const [messages, setMessages] = useState<Message[]>([]);
+  // Floating "scroll to bottom" FAB visibility. True only when the user has
+  // scrolled UP far enough from the newest message that they're clearly
+  // reading older content — never shown while sitting at the bottom.
+  const [showScrollFab, setShowScrollFab] = useState(false);
+  // Tracks whether the user is currently pinned to (near) the bottom of the
+  // chat. We use this to decide whether an incoming message should auto-scroll
+  // (yes if pinned, no if they're reading older messages — yanking the view
+  // would be hostile UX).
+  const isAtBottomRef = useRef(true);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [sendingType, setSendingType] = useState<"image" | "pdf" | "voice" | "video" | null>(null);
@@ -1298,6 +1310,31 @@ export default function ChatScreen() {
       try { flatListRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.5 }); } catch {}
     }
   }, []);
+
+  // Smoothly jump to the very newest message at the bottom of the chat.
+  // Used by (a) the floating FAB, (b) auto-scroll on initial load,
+  // (c) auto-scroll when the local user sends a message, and (d) auto-scroll
+  // when an incoming message arrives WHILE the user is already at the bottom.
+  const scrollToBottom = useCallback((animated = true) => {
+    // Defer to the next frame so FlatList has finished laying out the new row
+    // before we ask it to scroll — otherwise the scroll target is stale.
+    requestAnimationFrame(() => {
+      try { flatListRef.current?.scrollToEnd({ animated }); } catch {}
+    });
+  }, []);
+
+  // Auto-scroll whenever the message list changes — but ONLY if the user is
+  // already pinned to the bottom (so we don't yank them away from older
+  // messages they're reading). Initial mount also lands at the bottom because
+  // isAtBottomRef starts true.
+  useEffect(() => {
+    if (messages.length === 0) return;
+    if (isAtBottomRef.current) {
+      // First render uses no animation so the chat appears "already scrolled"
+      // rather than visibly scrolling down — feels instant like WhatsApp.
+      scrollToBottom(messages.length > 1);
+    }
+  }, [messages.length, scrollToBottom]);
 
   const deleteForEveryone = useCallback(async (m: Message) => {
     if (!user) return;
@@ -1868,7 +1905,6 @@ export default function ChatScreen() {
           data={listItems}
           keyExtractor={(item) => item.kind === "msg" ? item.msg.id.toString() : item.key}
           renderItem={renderChatItem}
-          inverted
           contentContainerStyle={styles.messageList}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
@@ -1877,6 +1913,25 @@ export default function ChatScreen() {
           windowSize={10}
           initialNumToRender={20}
           removeClippedSubviews={Platform.OS !== "web"}
+          // Track whether the user is at the bottom so we know whether to
+          // auto-scroll on new messages, and to drive the FAB visibility.
+          // Threshold of 200 px ≈ "user has scrolled past one or two bubbles
+          // worth of content" — anything tighter feels jittery.
+          onScroll={(e) => {
+            const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+            const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
+            const nearBottom = distanceFromBottom < 200;
+            isAtBottomRef.current = nearBottom;
+            setShowScrollFab(distanceFromBottom > 400);
+          }}
+          scrollEventThrottle={64}
+          // When the list's content size changes (new message arrives) and
+          // the user is pinned to the bottom, stay pinned. FlatList does
+          // this automatically only with `inverted`; without it, we drive
+          // the scroll ourselves via the effect above.
+          onContentSizeChange={() => {
+            if (isAtBottomRef.current) scrollToBottom(false);
+          }}
           ListEmptyComponent={
             <View style={styles.emptyChat}>
               <Feather name="message-circle" size={40} color={SEA.textLight} />
@@ -1885,6 +1940,25 @@ export default function ChatScreen() {
             </View>
           }
         />
+
+        {/* Floating "scroll to bottom" FAB — appears only when the user has
+            scrolled up to read older messages. Tapping smoothly jumps back to
+            the newest message. Styled in academy navy with a subtle shadow
+            and ring to lift it off the chat background. */}
+        {showScrollFab && (
+          <Pressable
+            onPress={() => scrollToBottom(true)}
+            style={({ pressed }) => ([
+              styles.scrollFab,
+              { bottom: 14 + (activeUploads.length * 56) + (multiUpload ? 56 : 0) },
+              pressed && { opacity: 0.82, transform: [{ scale: 0.96 }] },
+            ])}
+            hitSlop={6}
+            accessibilityLabel="Scroll to latest message"
+          >
+            <Feather name="chevron-down" size={24} color={SEA.white} />
+          </Pressable>
+        )}
 
         {/* One banner per active background upload for this chat. Multiple
             uploads can run at once (e.g. user picks a video, then immediately
@@ -2199,6 +2273,23 @@ const styles = StyleSheet.create({
   statusDot: { width: 7, height: 7, borderRadius: 4 },
   headerStatus: { fontFamily: "Inter_400Regular", fontSize: 12, color: "rgba(255,255,255,0.75)" },
   messageList: { paddingHorizontal: 8, paddingTop: 10, paddingBottom: 6, flexGrow: 1, justifyContent: "flex-end" },
+  scrollFab: {
+    position: "absolute",
+    right: 14,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: SEA.navyMid,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 8,
+    borderWidth: 1.5,
+    borderColor: "rgba(255,255,255,0.18)",
+  },
   sendingBanner: {
     flexDirection: "row",
     alignItems: "center",
