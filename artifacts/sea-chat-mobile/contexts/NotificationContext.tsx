@@ -88,17 +88,30 @@ async function getAndRegisterToken(
     console.warn("[Push] Running on simulator — push notifications are not supported.");
     return;
   }
+  // CRITICAL: read projectId dynamically from app.json so it can never drift
+  // from the actual EAS project. A wrong projectId here causes
+  // getExpoPushTokenAsync to either throw or return a token for a
+  // non-existent project — exp.host then silently fails to deliver via FCM.
+  const projectId =
+    (Constants?.expoConfig?.extra?.eas as { projectId?: string } | undefined)?.projectId ??
+    (Constants?.easConfig as { projectId?: string } | undefined)?.projectId;
+
+  if (!projectId) {
+    console.error("[Push] FATAL: no EAS projectId found in app config — cannot register for push.");
+    return;
+  }
+
   try {
-    const tokenData = await Notifications.getExpoPushTokenAsync({
-      projectId: "aa61743a-46c3-4283-8731-e2ea168a19d4",
-    });
+    const tokenData = await Notifications.getExpoPushTokenAsync({ projectId });
     const expoPushToken = tokenData.data;
-    console.log("[Push] Got token:", expoPushToken);
+    console.log("[Push] Got Expo token:", expoPushToken, "(projectId:", projectId, ")");
     if (expoPushToken) {
       await registerPushToken(apiBase, expoPushToken, userId, authToken);
+    } else {
+      console.error("[Push] getExpoPushTokenAsync returned an empty token.");
     }
   } catch (err) {
-    console.warn("[Push] Failed to get/register Expo push token:", err);
+    console.error("[Push] Failed to get/register Expo push token:", err);
   }
 }
 
