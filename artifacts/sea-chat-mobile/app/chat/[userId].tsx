@@ -1320,26 +1320,54 @@ export default function ChatScreen() {
   // Used by (a) the floating FAB, (b) auto-scroll on initial load,
   // (c) auto-scroll when the local user sends a message, and (d) auto-scroll
   // when an incoming message arrives WHILE the user is already at the bottom.
+  //
+  // We double-rAF because FlatList lays out rows on the *next* frame after a
+  // data prop change, and image / file bubbles can grow even later as their
+  // content streams in. The second frame gives those late layouts a chance
+  // to settle before we measure & scroll — otherwise on Android the scroll
+  // can land 100–200 px short of the true bottom.
   const scrollToBottom = useCallback((animated = true) => {
-    // Defer to the next frame so FlatList has finished laying out the new row
-    // before we ask it to scroll — otherwise the scroll target is stale.
     requestAnimationFrame(() => {
-      try { flatListRef.current?.scrollToEnd({ animated }); } catch {}
+      requestAnimationFrame(() => {
+        try { flatListRef.current?.scrollToEnd({ animated }); } catch {}
+      });
     });
   }, []);
 
-  // Auto-scroll whenever the message list changes — but ONLY if the user is
-  // already pinned to the bottom (so we don't yank them away from older
-  // messages they're reading). Initial mount also lands at the bottom because
-  // isAtBottomRef starts true.
+  // Track the newest message id we've already auto-scrolled for, so the
+  // effect below doesn't keep firing if the message list re-renders for
+  // unrelated reasons (e.g. an isSeen flag flipping on an older message).
+  const lastScrolledIdRef = useRef<string | null>(null);
+
+  // Auto-scroll whenever a NEW message lands at the end of the list. The
+  // rule mirrors WhatsApp's behaviour:
+  //
+  //   • If the latest message is one *I* sent  → always scroll (so the user
+  //     never wonders where their just-sent bubble went, even if they were
+  //     reading older messages).
+  //   • If it's a message someone else sent    → only scroll if I'm already
+  //     pinned near the bottom. Don't yank me away from older messages I'm
+  //     reading; the floating FAB lets me jump down manually.
+  //   • On the very first batch of messages    → scroll without animation
+  //     so the chat opens "already at the bottom" instead of visibly
+  //     scrolling down on mount.
   useEffect(() => {
     if (messages.length === 0) return;
-    if (isAtBottomRef.current) {
-      // First render uses no animation so the chat appears "already scrolled"
-      // rather than visibly scrolling down — feels instant like WhatsApp.
-      scrollToBottom(messages.length > 1);
+    const newest = messages[messages.length - 1];
+    const newestId = String(newest.id);
+    if (lastScrolledIdRef.current === newestId) return;
+
+    const isFirstBatch = lastScrolledIdRef.current === null;
+    const sentByMe = String(newest.sender) === String(user?.id);
+
+    if (isFirstBatch || sentByMe || isAtBottomRef.current) {
+      scrollToBottom(!isFirstBatch);
+      // After we force-scroll to bottom for my own message, the user IS at
+      // the bottom — reflect that so the next received message auto-follows.
+      if (sentByMe) isAtBottomRef.current = true;
     }
-  }, [messages.length, scrollToBottom]);
+    lastScrolledIdRef.current = newestId;
+  }, [messages, user?.id, scrollToBottom]);
 
   const deleteForEveryone = useCallback(async (m: Message) => {
     if (!user) return;
@@ -1952,7 +1980,14 @@ export default function ChatScreen() {
             and ring to lift it off the chat background. */}
         {showScrollFab && (
           <Pressable
-            onPress={() => scrollToBottom(true)}
+            onPress={() => {
+              // Treat the tap as the user explicitly re-pinning to the
+              // bottom — flip the ref immediately so any message arriving
+              // mid-scroll continues to auto-follow instead of being missed.
+              isAtBottomRef.current = true;
+              setShowScrollFab(false);
+              scrollToBottom(true);
+            }}
             style={({ pressed }) => ([
               styles.scrollFab,
               { bottom: 14 + (activeUploads.length * 56) + (multiUpload ? 56 : 0) },
