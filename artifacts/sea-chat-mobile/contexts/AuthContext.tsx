@@ -92,10 +92,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const storedToken = await AsyncStorage.getItem("sea_token");
         const storedUser = await AsyncStorage.getItem("sea_user");
-        if (storedToken && storedUser) {
-          setToken(storedToken);
-          setUser(JSON.parse(storedUser));
+        if (!storedToken || !storedUser) return;
+
+        // Upgrade guard for users coming from a pre-persistence build of the
+        // app: in that build Firebase Auth used in-memory persistence, so on
+        // every cold start firebaseAuth.currentUser is null. The legacy app
+        // token (`sea_token` / `sea_user`) would otherwise make us look logged
+        // in while every RTDB / Storage write silently fails the new
+        // `auth != null` rules.
+        //
+        // Wait for Firebase to attempt restoring its persisted session, and
+        // if there is no current user, treat the legacy session as expired:
+        // clear it and force the user back to the login screen so they
+        // re-authenticate with Firebase under AsyncStorage persistence.
+        try {
+          await firebaseAuth.authStateReady();
+        } catch {}
+        if (!firebaseAuth.currentUser) {
+          await AsyncStorage.removeItem("sea_token");
+          await AsyncStorage.removeItem("sea_user");
+          return;
         }
+
+        // Refresh the ID token from Firebase so the value we hand to the API
+        // is current rather than the (potentially expired) stored one.
+        try {
+          const fresh = await firebaseAuth.currentUser.getIdToken();
+          if (fresh && fresh !== storedToken) {
+            await AsyncStorage.setItem("sea_token", fresh);
+            setToken(fresh);
+          } else {
+            setToken(storedToken);
+          }
+        } catch {
+          setToken(storedToken);
+        }
+        setUser(JSON.parse(storedUser));
       } catch {
       } finally {
         setIsLoading(false);
