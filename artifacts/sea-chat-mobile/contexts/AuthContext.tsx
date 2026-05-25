@@ -105,9 +105,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // if there is no current user, treat the legacy session as expired:
         // clear it and force the user back to the login screen so they
         // re-authenticate with Firebase under AsyncStorage persistence.
+        // Defensive: `authStateReady` exists in firebase-js-sdk 9.7+, but if
+        // the auth instance ever falls back to an older shape (or our shim
+        // initialization fails entirely), don't crash the guard.
         try {
-          await firebaseAuth.authStateReady();
-        } catch {}
+          if (typeof (firebaseAuth as any).authStateReady === "function") {
+            await firebaseAuth.authStateReady();
+          } else {
+            // Give Firebase a brief window to hydrate persisted state.
+            await new Promise((r) => setTimeout(r, 400));
+          }
+        } catch (readyErr) {
+          // eslint-disable-next-line no-console
+          console.warn("[auth-guard] authStateReady threw:", readyErr);
+        }
         if (!firebaseAuth.currentUser) {
           await AsyncStorage.removeItem("sea_token");
           await AsyncStorage.removeItem("sea_user");
@@ -178,6 +189,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       credential = await signInWithEmailAndPassword(firebaseAuth, email, password);
     } catch (fbErr: any) {
       const code = fbErr?.code ?? "";
+      // Log the raw error so it shows up in `adb logcat` / Expo dev tools when
+      // debugging "Login failed" reports in the field.
+      // eslint-disable-next-line no-console
+      console.error("[login] signInWithEmailAndPassword failed:", code);
+      // eslint-disable-next-line no-console
+      if (__DEV__) console.error("[login] raw:", fbErr?.message, fbErr);
       if (
         code === "auth/user-not-found" ||
         code === "auth/invalid-credential" ||
@@ -185,13 +202,55 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ) {
         throw new Error("Incorrect username or password.");
       }
+      if (code === "auth/network-request-failed") {
+        throw new Error("Network error. Check your internet and try again.");
+      }
+      if (code === "auth/too-many-requests") {
+        throw new Error("Too many attempts. Please wait a moment and try again.");
+      }
       throw new Error("Login failed. Please try again.");
     }
 
+    // Everything below runs AFTER Firebase Auth has accepted the credentials.
+    // These steps still talk to Firebase services (Auth.getIdToken, Firestore
+    // for the user profile doc) and any of them can throw a `[FirebaseError]`
+    // that previously bubbled to the login screen verbatim — for example a
+    // `permission-denied` from a Firestore rules misconfiguration, which is
+    // confusing because the user just successfully authenticated. Wrap each
+    // step and surface a clean, actionable message instead.
     const { uid } = credential.user;
-    const idToken = await credential.user.getIdToken();
 
-    const profile = await ensureFirestoreProfile(uid, username, username);
+    let idToken: string;
+    try {
+      idToken = await credential.user.getIdToken();
+    } catch (tokErr: any) {
+      // eslint-disable-next-line no-console
+      console.error("[login] getIdToken failed:", tokErr?.code);
+      // eslint-disable-next-line no-console
+      if (__DEV__) console.error("[login] getIdToken raw:", tokErr?.message, tokErr);
+      throw new Error("Signed in, but couldn't get a session token. Please try again.");
+    }
+
+    let profile: FirestoreUserDoc;
+    try {
+      profile = await ensureFirestoreProfile(uid, username, username);
+    } catch (fsErr: any) {
+      // eslint-disable-next-line no-console
+      console.error("[login] ensureFirestoreProfile failed:", fsErr?.code);
+      // eslint-disable-next-line no-console
+      if (__DEV__) console.error("[login] fs raw:", fsErr?.message, fsErr);
+      const code = fsErr?.code ?? "";
+      const message = String(fsErr?.message ?? "");
+      if (code === "permission-denied" || /permission|insufficient/i.test(message)) {
+        throw new Error(
+          "Signed in, but couldn't load your profile. The Firestore security rules are blocking reads — please update them to allow authenticated users.",
+        );
+      }
+      if (code === "unavailable" || /network/i.test(message)) {
+        throw new Error("Signed in, but the network dropped. Please try again.");
+      }
+      throw new Error("Signed in, but loading your profile failed. Please try again.");
+    }
 
     const userData: User = {
       id: profile.numericId,
@@ -200,8 +259,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       role: profile.role,
     };
 
-    await AsyncStorage.setItem("sea_token", idToken);
-    await AsyncStorage.setItem("sea_user", JSON.stringify(userData));
+    try {
+      await AsyncStorage.setItem("sea_token", idToken);
+      await AsyncStorage.setItem("sea_user", JSON.stringify(userData));
+    } catch (storageErr: any) {
+      // eslint-disable-next-line no-console
+      console.error("[login] AsyncStorage write failed:", storageErr);
+      // Non-fatal — still set in-memory state so the user can use the app.
+    }
     setToken(idToken);
     setUser(userData);
   }, []);
@@ -219,20 +284,56 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       credential = await createUserWithEmailAndPassword(firebaseAuth, email, password);
     } catch (fbErr: any) {
       const code = fbErr?.code ?? "";
+      // eslint-disable-next-line no-console
+      console.error("[register] createUserWithEmailAndPassword failed:", code);
+      // eslint-disable-next-line no-console
+      if (__DEV__) console.error("[register] raw:", fbErr?.message, fbErr);
       if (code === "auth/email-already-in-use") {
         throw new Error("That username is already taken.");
       }
       if (code === "auth/weak-password") {
         throw new Error("Password must be at least 6 characters.");
       }
+      if (code === "auth/network-request-failed") {
+        throw new Error("Network error. Check your internet and try again.");
+      }
       throw new Error("Registration failed. Please try again.");
     }
 
+    // See the matching block in `login()` — these post-signUp calls must not
+    // be left unwrapped, because a Firestore permission-denied here would
+    // surface to the user as a cryptic `[FirebaseError]`.
     const { uid } = credential.user;
-    const idToken = await credential.user.getIdToken();
+
+    let idToken: string;
+    try {
+      idToken = await credential.user.getIdToken();
+    } catch (tokErr: any) {
+      // eslint-disable-next-line no-console
+      console.error("[register] getIdToken failed:", tokErr?.code);
+      // eslint-disable-next-line no-console
+      if (__DEV__) console.error("[register] getIdToken raw:", tokErr?.message, tokErr);
+      throw new Error("Account created, but couldn't get a session token. Please try logging in.");
+    }
 
     const safeRole: "student" | "tutor" = role === "tutor" ? "tutor" : "student";
-    const profile = await ensureFirestoreProfile(uid, username, displayName || username, safeRole);
+    let profile: FirestoreUserDoc;
+    try {
+      profile = await ensureFirestoreProfile(uid, username, displayName || username, safeRole);
+    } catch (fsErr: any) {
+      // eslint-disable-next-line no-console
+      console.error("[register] ensureFirestoreProfile failed:", fsErr?.code);
+      // eslint-disable-next-line no-console
+      if (__DEV__) console.error("[register] fs raw:", fsErr?.message, fsErr);
+      const code = fsErr?.code ?? "";
+      const message = String(fsErr?.message ?? "");
+      if (code === "permission-denied" || /permission|insufficient/i.test(message)) {
+        throw new Error(
+          "Account created, but couldn't save your profile. The Firestore security rules are blocking writes — please update them to allow authenticated users.",
+        );
+      }
+      throw new Error("Account created, but saving your profile failed. Please try logging in.");
+    }
 
     const userData: User = {
       id: profile.numericId,
@@ -241,8 +342,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       role: profile.role,
     };
 
-    await AsyncStorage.setItem("sea_token", idToken);
-    await AsyncStorage.setItem("sea_user", JSON.stringify(userData));
+    try {
+      await AsyncStorage.setItem("sea_token", idToken);
+      await AsyncStorage.setItem("sea_user", JSON.stringify(userData));
+    } catch (storageErr: any) {
+      // eslint-disable-next-line no-console
+      console.error("[register] AsyncStorage write failed:", storageErr);
+    }
     setToken(idToken);
     setUser(userData);
   }, []);
