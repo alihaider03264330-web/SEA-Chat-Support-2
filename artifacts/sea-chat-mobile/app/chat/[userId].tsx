@@ -1133,11 +1133,18 @@ export default function ChatScreen() {
         (m) => String(m.sender) === String(userId) && String(m.receiver) === String(user.id) && !m.isSeen
       );
       if (unseenFromOther.length > 0) {
+        // IMPORTANT: scope this multi-path update to the chat's messages node,
+        // NOT to the database root. Under per-room security rules
+        // (".write" on /chats/$roomId only) a write at root('/') is denied
+        // even though every leaf in the patch lives under a permitted path.
+        // By rooting the update at /chats/${chatId}/messages, each relative
+        // key (`${m.id}/isSeen`) resolves inside the allowed roomId scope,
+        // so the rule check passes.
         const rtdbUpdates: Record<string, boolean> = {};
         unseenFromOther.forEach((m) => {
-          rtdbUpdates[`/chats/${chatId}/messages/${m.id}/isSeen`] = true;
+          rtdbUpdates[`${m.id}/isSeen`] = true;
         });
-        update(ref(rtdb), rtdbUpdates).catch(() => {});
+        update(ref(rtdb, `/chats/${chatId}/messages`), rtdbUpdates).catch(() => {});
 
         const dbIds = unseenFromOther.map((m) => m.dbId).filter(Boolean) as number[];
         if (dbIds.length > 0) {
