@@ -6,6 +6,8 @@ import * as FileSystem from "expo-file-system/legacy";
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
+import * as ImageManipulator from "expo-image-manipulator";
+import * as Print from "expo-print";
 import { LinearGradient } from "expo-linear-gradient";
 import * as MediaLibrary from "expo-media-library";
 import * as IntentLauncher from "expo-intent-launcher";
@@ -147,6 +149,7 @@ function buildReplySnippet(m: { message: string; type: Message["type"]; fileName
 
 // ─── Linkified text — taps on URLs open them with one click ───────────────
 const URL_RX = /(https?:\/\/[^\s]+|www\.[^\s]+)/gi;
+const MAX_PDF_PAGES = 30;
 function LinkifiedText({
   text,
   baseStyle,
@@ -1080,6 +1083,8 @@ export default function ChatScreen() {
   // operation that aggregates and sends one message at the end.
   const multiUploadAbortRef = useRef<AbortController | null>(null);
   const [multiUpload, setMultiUpload] = useState<{ total: number; percent: number } | null>(null);
+  const [scanMenuOpen, setScanMenuOpen] = useState(false);
+  const [preparingPdf, setPreparingPdf] = useState(false);
   useEffect(() => {
     if (!user || !userId) return;
     const myChatId = getChatId(String(user.id), String(userId));
@@ -1637,31 +1642,44 @@ export default function ChatScreen() {
       return;
     }
 
-    // Multi-image: upload all in PARALLEL (much faster than sequential), then
-    // assemble + send the bundled "images" message once they all complete.
-    // The whole batch runs in the background — leaving the chat does NOT
-    // cancel it. We use a one-off bridge here instead of the manager because
-    // the manager sends one message per upload; here we need a single
-    // "images" message after all N uploads finish.
+    // Multi-image: hand off to the shared batch sender below.
     if (!user) return;
     const caption = text.trim();
     setText("");
+    await uploadAndSendImageBatch(
+      result.assets.map((asset, i) => ({
+        uri: asset.uri,
+        fileName: asset.fileName ?? `image_${i + 1}.jpg`,
+        mimeType: asset.mimeType ?? "image/jpeg",
+      })),
+      caption,
+    );
+  };
+
+  // Upload N images in PARALLEL (much faster than sequential), then assemble +
+  // send a single bundled "images" message once they all complete. The whole
+  // batch runs in the background — leaving the chat does NOT cancel it. Shared
+  // by the gallery picker and the document scanner ("send as photos").
+  const uploadAndSendImageBatch = async (
+    items: { uri: string; fileName: string; mimeType: string }[],
+    caption: string,
+  ) => {
+    if (!user || items.length === 0) return;
     const currentReply = replyToRef.current;
     replyToRef.current = null;
     setReplyTo(null);
 
     const chatId = getChatId(String(user.id), String(userId));
     const timestamp = new Date().toISOString();
-    const assets = result.assets;
-    const tempIds = assets.map((_, i) => `multi_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`);
+    const tempIds = items.map((_, i) => `multi_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`);
 
     // Per-asset percent tracking → aggregate into one batch percent for the
     // banner. Each callback fires from native code ~10x/sec; we recompute
     // the average and update React state at most ~5x/sec via a throttle.
-    const perPct = new Array(assets.length).fill(0);
+    const perPct = new Array(items.length).fill(0);
     const abortCtrl = new AbortController();
     multiUploadAbortRef.current = abortCtrl;
-    setMultiUpload({ total: assets.length, percent: 1 });
+    setMultiUpload({ total: items.length, percent: 1 });
 
     let lastUiAt = 0;
     const updateBanner = () => {
@@ -1669,20 +1687,18 @@ export default function ChatScreen() {
       if (now - lastUiAt < 200) return;
       lastUiAt = now;
       const avg = Math.max(1, Math.round(perPct.reduce((a, b) => a + b, 0) / perPct.length));
-      setMultiUpload({ total: assets.length, percent: avg });
+      setMultiUpload({ total: items.length, percent: avg });
     };
 
-    // Fire all uploads in parallel via createUploadTask. Each one streams
-    // natively, so 10 parallel uploads use ~0 MB of JS memory.
     try {
       const results = await Promise.all(
-        assets.map((asset, i) =>
+        items.map((item, i) =>
           uploadToFirebaseStorage(
-            asset.uri,
+            item.uri,
             tempIds[i],
-            asset.fileName ?? `image_${i + 1}.jpg`,
+            item.fileName,
             "image",
-            asset.mimeType ?? "image/jpeg",
+            item.mimeType,
             (p) => {
               perPct[i] = p.percent;
               updateBanner();
@@ -1726,6 +1742,135 @@ export default function ChatScreen() {
       multiUploadAbortRef.current = null;
       setMultiUpload(null);
     }
+  };
+
+  // Build a single PDF from a list of image URIs (one image per page) and send
+  // it as a normal "pdf" message. Great for students sending homework: scan or
+  // pick several photos and ship them as one tidy document.
+  const sendImagesAsPdf = async (uris: string[], baseName: string) => {
+    if (uris.length === 0) return;
+    if (uris.length > MAX_PDF_PAGES) {
+      Alert.alert("Too many pages", `Please use up to ${MAX_PDF_PAGES} images for a single PDF.`);
+      return;
+    }
+    setPreparingPdf(true);
+    try {
+      // Process pages ONE AT A TIME (not Promise.all) and downscale each to a
+      // compressed JPEG. This keeps peak memory to a single image — important on
+      // mid-range phones / Expo Go — and normalizes HEIC/PNG/WebP gallery picks
+      // to JPEG so every page renders reliably in the PDF.
+      const pages: string[] = [];
+      for (const u of uris) {
+        const out = await ImageManipulator.manipulateAsync(
+          u,
+          [{ resize: { width: 1600 } }],
+          { compress: 0.6, format: ImageManipulator.SaveFormat.JPEG, base64: true },
+        );
+        const b64 = out.base64 ?? "";
+        pages.push(
+          `<div style="page-break-after:always;width:100%;height:100vh;display:flex;align-items:center;justify-content:center;">`
+            + `<img src="data:image/jpeg;base64,${b64}" style="max-width:100%;max-height:100%;object-fit:contain;" /></div>`,
+        );
+      }
+      const html = `<html><head><meta name="viewport" content="width=device-width, initial-scale=1" /></head>`
+        + `<body style="margin:0;padding:0;background:#fff;">${pages.join("")}</body></html>`;
+      const { uri: pdfUri } = await Print.printToFileAsync({ html, base64: false });
+
+      let fileSize: number | undefined;
+      try {
+        const info = await FileSystem.getInfoAsync(pdfUri);
+        if (info.exists && typeof (info as { size?: number }).size === "number") {
+          fileSize = (info as { size: number }).size;
+        }
+      } catch {}
+
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      await uploadAndSend(pdfUri, "pdf", `${baseName}.pdf`, "application/pdf", fileSize);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      Alert.alert("Couldn't create PDF", msg || "Something went wrong while building the PDF.");
+    } finally {
+      setPreparingPdf(false);
+    }
+  };
+
+  // Scan flow: capture pages one-by-one with the camera, accumulating them,
+  // then let the user send the batch as photos or as a single PDF.
+  const scanDocument = async () => {
+    setScanMenuOpen(false);
+    const { status } = await ImagePicker.requestCameraPermissionsAsync();
+    if (status !== "granted") {
+      Alert.alert("Permission needed", "Allow camera access to scan documents.");
+      return;
+    }
+    const uris: string[] = [];
+    let keepScanning = true;
+    while (keepScanning) {
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        quality: 0.5,
+        allowsEditing: false,
+      });
+      if (!result.canceled && result.assets[0]) {
+        uris.push(result.assets[0].uri);
+        await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      } else if (uris.length === 0) {
+        return; // cancelled before scanning anything
+      }
+      keepScanning = await new Promise<boolean>((resolve) => {
+        Alert.alert(
+          `${uris.length} page${uris.length > 1 ? "s" : ""} scanned`,
+          "Scan another page?",
+          [
+            { text: "Finish", style: "cancel", onPress: () => resolve(false) },
+            { text: "Add page", onPress: () => resolve(true) },
+          ],
+          { cancelable: false },
+        );
+      });
+    }
+    if (uris.length === 0) return;
+
+    Alert.alert(
+      "Send scan",
+      `${uris.length} page${uris.length > 1 ? "s" : ""} ready to send.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "As PDF",
+          onPress: () => sendImagesAsPdf(uris, `Scan_${Date.now()}`),
+        },
+        {
+          text: "As Photos",
+          onPress: () => {
+            const cap = text.trim();
+            setText("");
+            void uploadAndSendImageBatch(
+              uris.map((u, i) => ({ uri: u, fileName: `scan_${i + 1}.jpg`, mimeType: "image/jpeg" })),
+              cap,
+            );
+          },
+        },
+      ],
+    );
+  };
+
+  // Convert existing gallery photos into a single PDF.
+  const imagesToPdf = async () => {
+    setScanMenuOpen(false);
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== "granted") {
+      Alert.alert("Permission needed", "Allow access to your photos to make a PDF.");
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.5,
+      allowsMultipleSelection: true,
+      selectionLimit: 20,
+    });
+    if (result.canceled || result.assets.length === 0) return;
+    await sendImagesAsPdf(result.assets.map((a) => a.uri), `Document_${Date.now()}`);
   };
 
   const pickVideo = async () => {
@@ -2324,7 +2469,7 @@ export default function ChatScreen() {
           <Pressable onPress={pickVideo} style={styles.actionBtn} hitSlop={8}>
             <Feather name="video" size={22} color={SEA.navyLight} />
           </Pressable>
-          <Pressable onPress={pickDocument} style={styles.actionBtn} hitSlop={8}>
+          <Pressable onPress={() => setScanMenuOpen(true)} style={styles.actionBtn} hitSlop={8} disabled={!!editingMsg}>
             <Feather name="paperclip" size={22} color={SEA.navyLight} />
           </Pressable>
           <View style={styles.textInputWrap}>
@@ -2467,6 +2612,60 @@ export default function ChatScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      {/* Attachment menu: document, scan pages, photos → PDF */}
+      <Modal
+        visible={scanMenuOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setScanMenuOpen(false)}
+      >
+        <Pressable style={styles.attachOverlay} onPress={() => setScanMenuOpen(false)}>
+          <Pressable style={[styles.attachSheet, { paddingBottom: Math.max(insets.bottom, 16) }]} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.attachHandle} />
+            <Pressable
+              style={styles.attachItem}
+              onPress={() => { setScanMenuOpen(false); void pickDocument(); }}
+            >
+              <View style={[styles.attachIcon, { backgroundColor: "#EEF2FF" }]}>
+                <Feather name="file" size={20} color="#4F46E5" />
+              </View>
+              <View style={styles.attachText}>
+                <Text style={styles.attachTitle}>Document</Text>
+                <Text style={styles.attachSub}>Send a PDF or file</Text>
+              </View>
+            </Pressable>
+            <Pressable style={styles.attachItem} onPress={() => void scanDocument()}>
+              <View style={[styles.attachIcon, { backgroundColor: "#E7F8EE" }]}>
+                <Feather name="camera" size={20} color={SEA.navy} />
+              </View>
+              <View style={styles.attachText}>
+                <Text style={styles.attachTitle}>Scan pages</Text>
+                <Text style={styles.attachSub}>Capture multiple pages, send as photos or PDF</Text>
+              </View>
+            </Pressable>
+            <Pressable style={styles.attachItem} onPress={() => void imagesToPdf()}>
+              <View style={[styles.attachIcon, { backgroundColor: "#FEF2F2" }]}>
+                <Feather name="file-text" size={20} color="#DC2626" />
+              </View>
+              <View style={styles.attachText}>
+                <Text style={styles.attachTitle}>Photos → PDF</Text>
+                <Text style={styles.attachSub}>Turn gallery photos into one PDF</Text>
+              </View>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Blocking overlay while a PDF is being generated */}
+      {preparingPdf && (
+        <View style={styles.pdfOverlay} pointerEvents="auto">
+          <View style={styles.pdfCard}>
+            <ActivityIndicator size="large" color={SEA.navy} />
+            <Text style={styles.pdfText}>Creating PDF…</Text>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
@@ -2481,6 +2680,17 @@ const styles = StyleSheet.create({
   emojiRow: { flexDirection: "row", justifyContent: "space-around", paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: "#F1F5F9", marginBottom: 4 },
   emojiBtn: { padding: 4 },
   flex: { flex: 1 },
+  attachOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)", justifyContent: "flex-end" },
+  attachSheet: { backgroundColor: SEA.white, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingTop: 8, paddingHorizontal: 12 },
+  attachHandle: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: "#CBD5E1", marginBottom: 8 },
+  attachItem: { flexDirection: "row", alignItems: "center", paddingVertical: 12, paddingHorizontal: 6 },
+  attachIcon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", marginRight: 14 },
+  attachText: { flex: 1 },
+  attachTitle: { fontFamily: "Inter_600SemiBold", fontSize: 15, color: SEA.textPrimary },
+  attachSub: { fontFamily: "Inter_400Regular", fontSize: 12, color: SEA.textSecondary, marginTop: 1 },
+  pdfOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center" },
+  pdfCard: { backgroundColor: SEA.white, borderRadius: 16, paddingVertical: 24, paddingHorizontal: 32, alignItems: "center", gap: 12 },
+  pdfText: { fontFamily: "Inter_500Medium", fontSize: 14, color: SEA.textPrimary },
   header: { paddingHorizontal: 14, paddingBottom: 12, elevation: 4, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4 },
   headerRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   backBtn: {
