@@ -3,6 +3,7 @@ import { Platform, AppState } from "react-native";
 import * as Notifications from "expo-notifications";
 
 import { rtdb } from "./firebase";
+import { buildPushPreview, sendChatPush } from "./pushNotify";
 import { uploadToFirebaseStorageNative } from "./firebaseStorageUploadNative";
 import { showUploadNotification, clearUploadNotification, showUploadCompleteNotification } from "./uploadNotification";
 import type { UploadProgress } from "./uploadQueue";
@@ -114,6 +115,7 @@ export interface StartUploadOpts {
   chatId: string;
   senderId: string;
   receiverId: string;
+  senderName?: string;
   uri: string;
   fileName: string;
   fileType: UploadFileType;
@@ -214,6 +216,14 @@ export function startUpload(opts: StartUploadOpts): string {
         setTimeout(() => { _uploads.delete(id); emit(true); }, 8000);
         return;
       }
+
+      // Notify the recipient directly via Expo push (serverless).
+      void sendChatPush(
+        opts.receiverId,
+        opts.senderName || "New Message",
+        buildPushPreview(opts.fileType, "", opts.fileName),
+        { userId: opts.senderId, userName: opts.senderName },
+      );
 
       // Success — mark done, briefly show in UI, then clean up.
       stillActive.status = "done";

@@ -72,7 +72,7 @@ async function downloadMedia(url: string, fileName: string) {
       return;
     }
     const asset = await MediaLibrary.createAssetAsync(result.uri);
-    await MediaLibrary.createAlbumAsync("SEA Chat", asset, false);
+    await MediaLibrary.createAlbumAsync("SEA CHAT", asset, false);
     Alert.alert("Saved", `${fileName} saved to gallery.`);
   } catch (err) {
     Alert.alert("Error", err instanceof Error ? err.message : "Could not download the file.");

@@ -269,7 +269,7 @@ export default function ContactsScreen() {
       >
         <View style={styles.headerRow}>
           <Pressable onPress={handleTitleTap}>
-            <Text style={styles.headerTitle}>SEA Chat</Text>
+            <Text style={styles.headerTitle}>SEA CHAT</Text>
             <Text style={styles.headerSubtitle}>
               {user?.displayName ?? user?.username ?? ""}
             </Text>

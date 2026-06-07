@@ -61,6 +61,7 @@ import {
 } from "@/lib/uploadManager";
 
 import SEA from "@/constants/colors";
+import { buildPushPreview, sendChatPush } from "@/lib/pushNotify";
 import { getChatId, rtdb } from "@/lib/firebase";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNotifications } from "@/contexts/NotificationContext";
@@ -366,7 +367,7 @@ async function downloadAndSave(
       return;
     }
     const asset = await MediaLibrary.createAssetAsync(downloadRes.uri);
-    await MediaLibrary.createAlbumAsync("SEA Chat", asset, false).catch(() => {});
+    await MediaLibrary.createAlbumAsync("SEA CHAT", asset, false).catch(() => {});
     Alert.alert(
       "✓ Saved to Gallery",
       `${mediaType === "image" ? "Image" : "Video"} has been saved to your gallery.`,
@@ -1472,11 +1473,22 @@ export default function ChatScreen() {
       //    from single-grey (pending) → double-grey (delivered).
       const newMsgRef = push(ref(rtdb, `/chats/${chatId}/messages`), fbPayload);
       trackPush(newMsgRef);
-
-      // 2. Call existing API for push notification + admin panel record
-      void newMsgRef;
-
       inputRef.current?.focus();
+
+      // 2. Notify the recipient directly via Expo push (serverless — the API
+      //    server can't see RTDB messages or mobile users' push tokens). Only
+      //    fire AFTER the write is acked so we never send a "ghost" push for a
+      //    message that failed to persist.
+      newMsgRef
+        .then(() =>
+          sendChatPush(
+            String(userId),
+            user.displayName || "New Message",
+            buildPushPreview("text", msg),
+            { userId: String(user.id), userName: user.displayName },
+          ),
+        )
+        .catch(() => {});
     } catch {
     } finally {
       setSending(false);
@@ -1506,6 +1518,7 @@ export default function ChatScreen() {
       chatId,
       senderId: String(user.id),
       receiverId: String(userId),
+      senderName: user.displayName,
       uri,
       fileName: name,
       fileType,
@@ -1610,6 +1623,13 @@ export default function ChatScreen() {
       if (currentReply) fbImagesBody.replyTo = currentReply;
 
       await push(ref(rtdb, `/chats/${chatId}/messages`), fbImagesBody);
+
+      void sendChatPush(
+        String(userId),
+        user.displayName || "New Message",
+        buildPushPreview("images", ""),
+        { userId: String(user.id), userName: user.displayName },
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
       if (!msg.toLowerCase().includes("cancel")) {

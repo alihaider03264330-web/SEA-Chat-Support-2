@@ -16,6 +16,15 @@ import { io, type Socket } from "socket.io-client";
 
 import { InAppBanner, type BannerMessage } from "@/components/InAppBanner";
 import { useAuth } from "@/contexts/AuthContext";
+import { savePushTokenToRTDB } from "@/lib/pushNotify";
+
+// Module-level mirror of the chat the user is currently viewing. The
+// foreground notification handler below is created once at import time and
+// cannot read React state, so we keep this in a module variable that the
+// provider updates. When a push arrives for the chat the user is already
+// looking at, we suppress the heads-up so they aren't notified about a
+// message that's already on their screen.
+let moduleActiveChatId: string | null = null;
 
 // expo-notifications no longer works inside Expo Go — skip all push/system
 // notification calls when running there. In-app banners via socket still work.
@@ -39,6 +48,18 @@ if (!IS_EXPO_GO) {
       if (kind === "upload-progress") {
         // Silent — the notification is already visible in the shade as a
         // sticky ongoing entry; we just don't want to re-alert on each tick.
+        return {
+          shouldShowAlert: false,
+          shouldPlaySound: false,
+          shouldSetBadge: false,
+          shouldShowBanner: false,
+          shouldShowList: false,
+        };
+      }
+      // Suppress the heads-up when the user is already viewing the chat the
+      // message belongs to — the message is already on their screen.
+      const senderId = (notification.request.content.data as { userId?: string | number } | undefined)?.userId;
+      if (senderId != null && moduleActiveChatId != null && String(senderId) === moduleActiveChatId) {
         return {
           shouldShowAlert: false,
           shouldPlaySound: false,
@@ -127,6 +148,10 @@ async function getAndRegisterToken(
     const expoPushToken = tokenData.data;
     console.log("[Push] Got Expo token:", expoPushToken, "(projectId:", projectId, ")");
     if (expoPushToken) {
+      // Store the token in RTDB so other mobile users can deliver pushes to
+      // this device directly (the API server can't — mobile users aren't in
+      // its Postgres user table). Also keep the legacy server registration.
+      await savePushTokenToRTDB(String(userId), expoPushToken);
       await registerPushToken(apiBase, expoPushToken, userId, authToken);
     } else {
       console.error("[Push] getExpoPushTokenAsync returned an empty token.");
@@ -150,6 +175,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   const permissionsGrantedRef = useRef(false);
 
   activeChatIdRef.current = activeChatId;
+  moduleActiveChatId = activeChatId;
 
   // Load persisted unread counts on mount
   useEffect(() => {
@@ -204,7 +230,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       if (finalStatus !== "granted") {
         Alert.alert(
           "Notifications Disabled",
-          "You won't receive message notifications while the app is closed. To enable them, go to your device Settings and allow notifications for SEA Chat.",
+          "You won't receive message notifications while the app is closed. To enable them, go to your device Settings and allow notifications for SEA CHAT.",
           [{ text: "OK", style: "default" }]
         );
         permissionsGrantedRef.current = false;

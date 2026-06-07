@@ -10,6 +10,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { AppState, AppStateStatus } from "react-native";
 
 import { firebaseAuth, firestore, rtdb, uidToNumericId } from "@/lib/firebase";
+import { clearPushTokenFromRTDB } from "@/lib/pushNotify";
 import { processGlobalUploadQueue } from "@/lib/uploadQueue";
 
 const API_BASE = `https://${process.env.EXPO_PUBLIC_DOMAIN}/api`;
@@ -354,7 +355,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    if (user) await setPresenceOffline(String(user.id));
+    if (user) {
+      await setPresenceOffline(String(user.id));
+      // Drop this device's push token so we stop receiving notifications
+      // after sign-out (and a future user on this device doesn't inherit it).
+      await clearPushTokenFromRTDB(String(user.id));
+    }
     try {
       await signOut(firebaseAuth);
     } catch {}

@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "SEA Chat Support",
+    "name": "SEA CHAT",
     "slug": "seachatsupport",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "userInterfaceStyle": "automatic",
@@ -20,7 +20,7 @@
     },
     "android": {
       "package": "com.sea.chatsupport",
-      "versionCode": 3,
+      "versionCode": 4,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#FFFFFF"
@@ -74,8 +74,8 @@
       [
         "expo-media-library",
         {
-          "photosPermission": "Allow SEA Chat to save files to your gallery.",
-          "savePhotosPermission": "Allow SEA Chat to save photos to your gallery.",
+          "photosPermission": "Allow SEA CHAT to save files to your gallery.",
+          "savePhotosPermission": "Allow SEA CHAT to save photos to your gallery.",
           "isAccessMediaLocationEnabled": true
         }
       ]

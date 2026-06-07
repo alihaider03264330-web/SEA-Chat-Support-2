@@ -1,0 +1,1 @@
+- [SEA CHAT architecture](sea-chat-architecture.md) — mobile (Firebase, numeric ids) & API server (Postgres) are disconnected; mobile notifications are serverless via RTDB token + client-side Expo push; stale RTDB rules; EXPO_TOKEN owned by wrong account.

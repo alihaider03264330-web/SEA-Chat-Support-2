@@ -114,7 +114,7 @@ export default function LoginScreen() {
                 <Text style={styles.logoText}>SEA</Text>
               </View>
             </Pressable>
-            <Text style={styles.appName}>Spiritual Ethics Academy</Text>
+            <Text style={styles.appName}>SEA CHAT</Text>
             <Text style={styles.tagline}>Secrets Of Success, Wide Open</Text>
           </Animated.View>
 
