@@ -33,7 +33,7 @@ import {
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { Swipeable } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { onValue, push, ref, remove, update } from "firebase/database";
+import { onDisconnect, onValue, push, ref, remove, update } from "firebase/database";
 import { io as socketIO } from "socket.io-client";
 import {
   enqueueUpload,
@@ -65,6 +65,7 @@ import { buildPushPreview, sendChatPush } from "@/lib/pushNotify";
 import { getChatId, rtdb } from "@/lib/firebase";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNotifications } from "@/contexts/NotificationContext";
+import ZoomableImageViewer from "@/components/ZoomableImageViewer";
 
 // ─── Presence helpers ──────────────────────────────────────────────────────
 interface PresenceData {
@@ -103,6 +104,7 @@ interface Message {
   timestamp: string;
   edited?: boolean;
   replyTo?: ReplyTo | null;
+  reactions?: Record<string, string> | null;
 }
 
 // Humanize a byte count like 2_456_789 → "2.3 MB". Used in PDF/document bubbles
@@ -413,6 +415,7 @@ const MessageBubble = React.memo(function MessageBubble({
   isPending,
   onLongPress,
   onReplyPress,
+  onReactionPress,
   myId,
   otherName,
 }: {
@@ -422,6 +425,7 @@ const MessageBubble = React.memo(function MessageBubble({
   apiBase: string;
   onLongPress?: () => void;
   onReplyPress?: (replyId: string) => void;
+  onReactionPress?: (emoji: string) => void;
   myId: string;
   otherName: string;
 }) {
@@ -430,6 +434,7 @@ const MessageBubble = React.memo(function MessageBubble({
   const [downloading, setDownloading] = useState(false);
   const [pdfDownloadPct, setPdfDownloadPct] = useState<number | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [viewerIndex, setViewerIndex] = useState(0);
   const soundRef = useRef<Audio.Sound | null>(null);
   const { width: screenW, height: screenH } = useWindowDimensions();
   // Pull active font scale + palette so the 3-dot menu's Small/Medium/Large
@@ -693,7 +698,7 @@ const MessageBubble = React.memo(function MessageBubble({
             {ReplyQuote && <View style={{ paddingHorizontal: 2 }}>{ReplyQuote}</View>}
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, width: tileSize * cols + (cols - 1) * 4 }}>
               {urls.map((u, i) => (
-                <Pressable key={i} onPress={() => setFullscreen(true)} onLongPress={onLongPress}>
+                <Pressable key={i} onPress={() => { setViewerIndex(i); setFullscreen(true); }} onLongPress={onLongPress}>
                   <Image source={{ uri: u }} style={{ width: tileSize, height: tileSize, borderRadius: 8 }} contentFit="cover" cachePolicy="memory-disk" transition={120} />
                 </Pressable>
               ))}
@@ -716,20 +721,12 @@ const MessageBubble = React.memo(function MessageBubble({
               </Text>
               <SeenTick isSeen={msg.isSeen} isMine={isMine} isPending={isPending} />
             </View>
-            <Modal visible={fullscreen} transparent animationType="fade" onRequestClose={() => setFullscreen(false)}>
-              <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.97)" }}>
-                <Pressable style={{ position: "absolute", top: 48, right: 20, zIndex: 10, padding: 10, backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 24 }} onPress={() => setFullscreen(false)}>
-                  <Feather name="x" size={24} color="#fff" />
-                </Pressable>
-                <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}>
-                  {urls.map((u, i) => (
-                    <View key={i} style={{ width: screenW, height: screenH, justifyContent: "center", alignItems: "center" }}>
-                      <Image source={{ uri: u }} style={{ width: screenW, height: screenH * 0.85 }} contentFit="contain" cachePolicy="memory-disk" transition={150} />
-                    </View>
-                  ))}
-                </ScrollView>
-              </View>
-            </Modal>
+            <ZoomableImageViewer
+              visible={fullscreen}
+              urls={urls}
+              initialIndex={viewerIndex}
+              onClose={() => setFullscreen(false)}
+            />
           </Pressable>
         );
       })()}
@@ -751,27 +748,11 @@ const MessageBubble = React.memo(function MessageBubble({
               <SeenTick isSeen={msg.isSeen} isMine={isMine} isPending={isPending} />
             </View>
           </Pressable>
-          <Modal visible={fullscreen} transparent animationType="fade" onRequestClose={() => setFullscreen(false)}>
-            <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.97)", justifyContent: "center", alignItems: "center" }}>
-              <Pressable style={{ position: "absolute", top: 48, right: 20, zIndex: 10, padding: 10, backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 24 }} onPress={() => setFullscreen(false)}>
-                <Feather name="x" size={24} color="#fff" />
-              </Pressable>
-              <Pressable
-                style={{ position: "absolute", top: 48, left: 20, zIndex: 10, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 24 }}
-                onPress={() => handleDownload("image")}
-              >
-                {downloading ? <ActivityIndicator size="small" color="#fff" /> : <Feather name="download" size={20} color="#fff" />}
-                <Text style={{ color: "#fff", fontFamily: "Inter_600SemiBold", fontSize: 14 }}>Save to Gallery</Text>
-              </Pressable>
-              <ScrollView
-                maximumZoomScale={4}
-                minimumZoomScale={1}
-                contentContainerStyle={{ flex: 1, justifyContent: "center", alignItems: "center" }}
-              >
-                <Image source={{ uri: mediaUrl }} style={{ width: screenW, height: screenH * 0.85 }} contentFit="contain" cachePolicy="memory-disk" transition={150} />
-              </ScrollView>
-            </View>
-          </Modal>
+          <ZoomableImageViewer
+            visible={fullscreen}
+            urls={[mediaUrl]}
+            onClose={() => setFullscreen(false)}
+          />
         </>
       )}
 
@@ -801,7 +782,7 @@ const MessageBubble = React.memo(function MessageBubble({
                     // with bold weight so the filename reads cleanly against
                     // the cream-white background — the previous textPrimary
                     // looked washed out on bright Android displays.
-                    color: isMine ? SEA.white : "#0A1F4D",
+                    color: isMine ? SEA.white : "#0B2E29",
                     fontFamily: "Inter_700Bold",
                     fontSize: scaleFont(14),
                     lineHeight: scaleFont(19),
@@ -960,7 +941,7 @@ const MessageBubble = React.memo(function MessageBubble({
             <Text style={[styles.voiceLabel, {
               color: isDark
                 ? (isMine ? "rgba(255,255,255,0.8)" : SEA.textSecondary)
-                : (isMine ? "#0A1F4D" : SEA.textSecondary),
+                : (isMine ? "#0B2E29" : SEA.textSecondary),
               fontWeight: "600",
             }]}>
               Voice
@@ -974,6 +955,32 @@ const MessageBubble = React.memo(function MessageBubble({
           </View>
         </Pressable>
       )}
+
+      {msg.reactions && (() => {
+        const counts: Record<string, number> = {};
+        let mineEmoji = "";
+        Object.entries(msg.reactions).forEach(([uid, emo]) => {
+          if (!emo) return;
+          counts[emo] = (counts[emo] || 0) + 1;
+          if (String(uid) === String(myId)) mineEmoji = emo;
+        });
+        const entries = Object.entries(counts);
+        if (entries.length === 0) return null;
+        return (
+          <View style={[styles.reactionRow, { justifyContent: isMine ? "flex-end" : "flex-start" }]}>
+            {entries.map(([emo, count]) => (
+              <Pressable
+                key={emo}
+                onPress={() => onReactionPress?.(emo)}
+                style={[styles.reactionPill, mineEmoji === emo && styles.reactionPillMine]}
+              >
+                <Text style={{ fontSize: 13 }}>{emo}</Text>
+                {count > 1 && <Text style={styles.reactionCount}>{count}</Text>}
+              </Pressable>
+            ))}
+          </View>
+        );
+      })()}
     </View>
   );
 });
@@ -984,6 +991,10 @@ export default function ChatScreen() {
   const { user, token, apiBase } = useAuth();
   const { clearUnread, setActiveChatId } = useNotifications();
   const [messages, setMessages] = useState<Message[]>([]);
+  const [pins, setPins] = useState<Record<string, { snippet: string; type: string; sender: string; pinnedAt: string }>>({});
+  const [otherTyping, setOtherTyping] = useState(false);
+  const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isTypingRef = useRef(false);
   // Floating "scroll to bottom" FAB visibility. True only when the user has
   // scrolled UP far enough from the newest message that they're clearly
   // reading older content — never shown while sitting at the bottom.
@@ -1118,6 +1129,7 @@ export default function ChatScreen() {
           timestamp: val.timestamp as string,
           edited: val.edited ?? false,
           replyTo: val.replyTo ?? null,
+          reactions: val.reactions ?? null,
         }))
         // Strict ASCENDING by timestamp (oldest first, newest last). The
         // FlatList is NOT inverted, so the last item in `msgs` renders at
@@ -1308,6 +1320,81 @@ export default function ChatScreen() {
       return next;
     });
   }, [persistSet]);
+
+  const toggleReaction = useCallback((m: Message, emoji: string) => {
+    if (!user) return;
+    const chatId = getChatId(String(user.id), String(userId));
+    const myKey = String(user.id);
+    if (m.reactions?.[myKey] === emoji) {
+      remove(ref(rtdb, `/chats/${chatId}/messages/${m.id}/reactions/${myKey}`)).catch(() => {});
+    } else {
+      update(ref(rtdb, `/chats/${chatId}/messages/${m.id}/reactions`), { [myKey]: emoji }).catch(() => {});
+    }
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  }, [user, userId]);
+
+  const pinMessage = useCallback((m: Message) => {
+    if (!user) return;
+    const chatId = getChatId(String(user.id), String(userId));
+    update(ref(rtdb, `/chats/${chatId}/pins`), {
+      [m.id]: {
+        snippet: buildReplySnippet(m),
+        type: m.type,
+        sender: String(m.sender),
+        pinnedAt: new Date().toISOString(),
+      },
+    }).catch(() => {});
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+  }, [user, userId]);
+
+  const unpinMessage = useCallback((id: string) => {
+    if (!user) return;
+    const chatId = getChatId(String(user.id), String(userId));
+    remove(ref(rtdb, `/chats/${chatId}/pins/${id}`)).catch(() => {});
+  }, [user, userId]);
+
+  const handleTyping = useCallback((t: string) => {
+    setText(t);
+    if (!user) return;
+    const chatId = getChatId(String(user.id), String(userId));
+    const myTypingRef = ref(rtdb, `/typing/${chatId}/${user.id}`);
+    if (t.length > 0) {
+      // Only write on the false→true transition to avoid a RTDB write per keystroke.
+      if (!isTypingRef.current) {
+        isTypingRef.current = true;
+        update(ref(rtdb, `/typing/${chatId}`), { [String(user.id)]: true }).catch(() => {});
+        // Clear the flag automatically if the app dies/disconnects before the
+        // timeout or unmount cleanup runs — prevents a stuck "typing…" forever.
+        onDisconnect(myTypingRef).remove().catch(() => {});
+      }
+      if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+      typingTimerRef.current = setTimeout(() => {
+        isTypingRef.current = false;
+        remove(myTypingRef).catch(() => {});
+      }, 2500);
+    } else if (isTypingRef.current) {
+      isTypingRef.current = false;
+      if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+      remove(myTypingRef).catch(() => {});
+    }
+  }, [user, userId]);
+
+  useEffect(() => {
+    if (!user || !userId) return;
+    const chatId = getChatId(String(user.id), String(userId));
+    const unsubPins = onValue(ref(rtdb, `/chats/${chatId}/pins`), (snap) => {
+      setPins((snap.val() as Record<string, { snippet: string; type: string; sender: string; pinnedAt: string }>) ?? {});
+    });
+    const unsubTyping = onValue(ref(rtdb, `/typing/${chatId}/${userId}`), (snap) => {
+      setOtherTyping(!!snap.val());
+    });
+    return () => {
+      unsubPins();
+      unsubTyping();
+      if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+      remove(ref(rtdb, `/typing/${chatId}/${user.id}`)).catch(() => {});
+    };
+  }, [user, userId]);
 
   const startReply = useCallback((m: Message) => {
     const r: ReplyTo = {
@@ -1776,12 +1863,13 @@ export default function ChatScreen() {
           apiBase={apiBase}
           onLongPress={() => setActionMsg(item.msg)}
           onReplyPress={scrollToMessage}
+          onReactionPress={(emoji) => toggleReaction(item.msg, emoji)}
           myId={String(user?.id ?? "")}
           otherName={userName ?? ""}
         />
       </SwipeToReply>
     ),
-  [isMine, apiBase, scrollToMessage, startReply, user?.id, userName, pendingMsgIds]);
+  [isMine, apiBase, scrollToMessage, startReply, toggleReaction, user?.id, userName, pendingMsgIds]);
 
   useEffect(() => { listItemsRef.current = listItems; }, [listItems]);
 
@@ -1802,11 +1890,13 @@ export default function ChatScreen() {
                 backgroundColor: otherUserPresence?.online ? "#4CAF50" : "#9E9E9E"
               }]} />
               <Text style={styles.headerStatus}>
-                {otherUserPresence?.online
-                  ? "Online"
-                  : otherUserPresence
-                    ? formatLastSeen(otherUserPresence.lastSeen)
-                    : connected ? "Offline" : "Connecting..."}
+                {otherTyping
+                  ? "typing…"
+                  : otherUserPresence?.online
+                    ? "Online"
+                    : otherUserPresence
+                      ? formatLastSeen(otherUserPresence.lastSeen)
+                      : connected ? "Offline" : "Connecting..."}
               </Text>
             </View>
           </View>
@@ -1824,6 +1914,30 @@ export default function ChatScreen() {
           </Pressable>
         </View>
       </LinearGradient>
+
+      {Object.keys(pins).length > 0 && (() => {
+        const sorted = Object.entries(pins).sort((a, b) => (b[1].pinnedAt || "").localeCompare(a[1].pinnedAt || ""));
+        const [pinId, pinData] = sorted[0];
+        return (
+          <Pressable
+            onPress={() => scrollToMessage(pinId)}
+            style={[styles.pinBanner, { backgroundColor: themeColors.surface, borderBottomColor: themeColors.border }]}
+          >
+            <Feather name="bookmark" size={16} color={themeColors.accent} />
+            <View style={{ flex: 1, marginLeft: 10 }}>
+              <Text style={{ fontSize: 11, fontFamily: "Inter_500Medium", color: themeColors.accent }}>
+                Pinned message{sorted.length > 1 ? ` (${sorted.length})` : ""}
+              </Text>
+              <Text numberOfLines={1} style={{ fontSize: 13, fontFamily: "Inter_400Regular", color: themeColors.text }}>
+                {pinData.snippet}
+              </Text>
+            </View>
+            <Pressable onPress={() => unpinMessage(pinId)} hitSlop={8} style={{ padding: 4 }}>
+              <Feather name="x" size={16} color={themeColors.textMuted} />
+            </Pressable>
+          </Pressable>
+        );
+      })()}
 
       {/* ─── Theme popup (Dark/Light toggle + Small/Medium/Large font selector) ─── */}
       <Modal
@@ -1944,7 +2058,7 @@ export default function ChatScreen() {
                     <Text style={{
                       fontFamily: "Inter_700Bold",
                       fontSize: fontSz,
-                      color: active ? (themeMode === "dark" ? "#0A1F4D" : "#fff") : themeColors.text,
+                      color: active ? (themeMode === "dark" ? "#0B2E29" : "#fff") : themeColors.text,
                     }}>
                       {label}
                     </Text>
@@ -2220,7 +2334,7 @@ export default function ChatScreen() {
               placeholder="Message..."
               placeholderTextColor={SEA.textLight}
               value={text}
-              onChangeText={setText}
+              onChangeText={handleTyping}
               multiline
               maxLength={2000}
             />
@@ -2283,6 +2397,20 @@ export default function ChatScreen() {
             <View style={{ alignItems: "center", paddingVertical: 6 }}>
               <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: "#E2E8F0" }} />
             </View>
+            {actionMsg && (
+              <View style={styles.emojiRow}>
+                {["👍", "❤️", "😂", "😮", "😢", "🙏"].map((emo) => (
+                  <Pressable
+                    key={emo}
+                    onPress={() => { const m = actionMsg; setActionMsg(null); setTimeout(() => toggleReaction(m, emo), 50); }}
+                    style={styles.emojiBtn}
+                    hitSlop={6}
+                  >
+                    <Text style={{ fontSize: 26 }}>{emo}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
             {actionMsg && (() => {
               const m = actionMsg;
               const mine = isMineLocal(m);
@@ -2299,6 +2427,11 @@ export default function ChatScreen() {
                 icon: "corner-up-left",
                 label: "Reply",
                 onPress: () => startReply(m),
+              });
+              items.push({
+                icon: "bookmark",
+                label: pins[String(m.id)] ? "Unpin" : "Pin",
+                onPress: () => (pins[String(m.id)] ? unpinMessage(String(m.id)) : pinMessage(m)),
               });
               items.push({
                 icon: "eye-off",
@@ -2339,7 +2472,14 @@ export default function ChatScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#ECE5DD" },
+  container: { flex: 1, backgroundColor: "#E7F3EF" },
+  reactionRow: { flexDirection: "row", flexWrap: "wrap", gap: 4, marginTop: -4, marginBottom: 2, paddingHorizontal: 4, maxWidth: "80%" },
+  reactionPill: { flexDirection: "row", alignItems: "center", backgroundColor: "#fff", borderRadius: 12, paddingHorizontal: 7, paddingVertical: 2, borderWidth: 1, borderColor: "#E2E8F0", shadowColor: "#000", shadowOpacity: 0.08, shadowRadius: 2, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  reactionPillMine: { borderColor: SEA.accent, backgroundColor: "#E7F8EE" },
+  reactionCount: { marginLeft: 3, fontSize: 11, fontFamily: "Inter_500Medium", color: SEA.textSecondary },
+  pinBanner: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: 1 },
+  emojiRow: { flexDirection: "row", justifyContent: "space-around", paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: "#F1F5F9", marginBottom: 4 },
+  emojiBtn: { padding: 4 },
   flex: { flex: 1 },
   header: { paddingHorizontal: 14, paddingBottom: 12, elevation: 4, shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4 },
   headerRow: { flexDirection: "row", alignItems: "center", gap: 10 },
@@ -2399,7 +2539,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    shadowColor: "#0A1F4D",
+    shadowColor: "#0B2E29",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.10,
     shadowRadius: 6,
@@ -2417,7 +2557,7 @@ const styles = StyleSheet.create({
   uploadCardTitle: {
     fontFamily: "Inter_700Bold",
     fontSize: 13.5,
-    color: "#0A1F4D",
+    color: "#0B2E29",
     letterSpacing: 0.1,
     flex: 1,
     marginRight: 8,
@@ -2425,7 +2565,7 @@ const styles = StyleSheet.create({
   uploadCardPercent: {
     fontFamily: "Inter_700Bold",
     fontSize: 13,
-    color: "#142D6A",
+    color: "#12A480",
     minWidth: 38,
     textAlign: "right",
     fontVariant: ["tabular-nums"],
