@@ -8,7 +8,6 @@
       "distribution": "internal"
     },
     "production": {
-      "node": "20.x",
       "env": {
         "EAS_NO_FROZEN_LOCKFILE": "1",
         "NPM_CONFIG_LEGACY_PEER_DEPS": "true"
