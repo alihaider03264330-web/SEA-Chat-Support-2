@@ -54,7 +54,7 @@ ADMIN_PASSWORD = "Onlinestudy@1"
 
 [nix]
 channel = "stable-25_05"
-packages = ["yakut"]
+packages = ["yakut", "zip"]
 
 [objectStorage]
 defaultBucketID = "replit-objstore-767acc42-91e1-4750-86be-53e145dc1acd"
